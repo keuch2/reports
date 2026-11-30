@@ -141,6 +141,30 @@ final class TiktokApiClient
     }
 
     /**
+     * Business Centers a los que accede la conexión (para leer publicaciones de
+     * identidades BC_AUTH_TT, que TikTok solo entrega con el BC dueño).
+     *
+     * @return list<string>
+     */
+    public function businessCenters(): array
+    {
+        try {
+            $data = $this->get('bc/get/', ['page' => 1, 'page_size' => 50]);
+        } catch (TiktokApiException $e) {
+            if ($e->esTokenInvalido()) {
+                throw $e;
+            }
+
+            return [];
+        }
+
+        return array_values(array_filter(array_map(
+            static fn ($b) => (string) ($b['bc_info']['bc_id'] ?? ''),
+            (array) ($data['list'] ?? [])
+        )));
+    }
+
+    /**
      * Portada de la publicación de TikTok que promociona un Spark Ad, leída
      * desde la identidad del anuncio (identity/video/info). null si TikTok no
      * la da: no corta la importación. La respuesta se recorre buscando la

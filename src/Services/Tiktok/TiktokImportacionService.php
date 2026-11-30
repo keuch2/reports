@@ -137,7 +137,7 @@ final class TiktokImportacionService
             $anuncios = [];
             foreach ($api->paginar('ad/get/', [
                 'advertiser_id' => $advertiserId,
-                'fields' => ['ad_id', 'adgroup_id', 'ad_name', 'ad_text', 'video_id', 'image_ids', 'tiktok_item_id', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'landing_page_url', 'operation_status', 'secondary_status'],
+                'fields' => array_merge(self::CAMPOS_CREATIVO, ['adgroup_id', 'ad_text', 'landing_page_url', 'operation_status', 'secondary_status']),
                 'filtering' => ['secondary_status' => 'AD_STATUS_ALL'],
             ]) as $a) {
                 $grupoId = $grupos[(string) ($a['adgroup_id'] ?? '')] ?? null;
@@ -154,18 +154,7 @@ final class TiktokImportacionService
                     null,
                     isset($a['landing_page_url']) && $a['landing_page_url'] !== '' ? (string) $a['landing_page_url'] : null,
                 );
-                $anuncios[] = [
-                    'id' => $id,
-                    'tiktok_ad_id' => (string) $a['ad_id'],
-                    'video_id' => (string) ($a['video_id'] ?? ''),
-                    'image_id' => (string) (((array) ($a['image_ids'] ?? []))[0] ?? ''),
-                    'nombre' => (string) ($a['ad_name'] ?? $a['ad_id']),
-                    // Spark Ads: publicación de TikTok que el anuncio promociona y la identidad que la publicó.
-                    'item_id' => (string) ($a['tiktok_item_id'] ?? ''),
-                    'identity_type' => (string) ($a['identity_type'] ?? ''),
-                    'identity_id' => (string) ($a['identity_id'] ?? ''),
-                    'bc_id' => (string) ($a['identity_authorized_bc_id'] ?? ''),
-                ];
+                $anuncios[] = self::creativo($id, $a);
             }
 
             try {
@@ -192,6 +181,61 @@ final class TiktokImportacionService
                 'anuncios' => count($anuncios),
             ];
         });
+    }
+
+    /**
+     * Vuelve a buscar las vistas previas que faltan en una cuenta, sin tocar
+     * métricas ni estructura (bin/recuperar-imagenes.php).
+     *
+     * @return array{recuperadas:int, fallidas:int, sin_vista_previa:list<string>}
+     */
+    public function recuperarPortadas(int $cuentaId): array
+    {
+        $cuenta = $this->repo->buscarCuenta($cuentaId) ?? throw new RuntimeException("Cuenta de TikTok {$cuentaId} no existe.");
+        $api = $this->tokenService->cliente();
+        $advertiserId = (string) $cuenta['advertiser_id'];
+        $mapa = $this->repo->mapaAnuncios($cuentaId);
+        $conImagen = $this->repo->anunciosConImagenLocal($cuentaId);
+
+        $anuncios = [];
+        foreach ($api->paginar('ad/get/', [
+            'advertiser_id' => $advertiserId,
+            'fields' => self::CAMPOS_CREATIVO,
+            'filtering' => ['secondary_status' => 'AD_STATUS_ALL'],
+        ]) as $a) {
+            $id = $mapa[(string) ($a['ad_id'] ?? '')] ?? null;
+            if ($id !== null) {
+                $anuncios[] = self::creativo($id, $a);
+            }
+        }
+        $faltaban = count(array_filter($anuncios, static fn (array $a): bool => !isset($conImagen[$a['id']])));
+        $sin = $this->guardarPortadas($api, $advertiserId, $cuentaId, $anuncios);
+
+        return ['recuperadas' => max(0, $faltaban - count($sin)), 'fallidas' => count($sin), 'sin_vista_previa' => $sin];
+    }
+
+    /** Campos de ad/get que identifican el creativo de un anuncio (video, imagen o publicación). */
+    private const CAMPOS_CREATIVO = ['ad_id', 'ad_name', 'video_id', 'image_ids', 'tiktok_item_id',
+        'identity_type', 'identity_id', 'identity_authorized_bc_id'];
+
+    /**
+     * @param array<string, mixed> $a Fila de ad/get.
+     * @return array{id:int, tiktok_ad_id:string, nombre:string, video_id:string, image_id:string, item_id:string, identity_type:string, identity_id:string, bc_id:string}
+     */
+    private static function creativo(int $id, array $a): array
+    {
+        return [
+            'id' => $id,
+            'tiktok_ad_id' => (string) $a['ad_id'],
+            'nombre' => (string) ($a['ad_name'] ?? $a['ad_id']),
+            'video_id' => (string) ($a['video_id'] ?? ''),
+            'image_id' => (string) (((array) ($a['image_ids'] ?? []))[0] ?? ''),
+            // Spark Ads: publicación de TikTok que el anuncio promociona y la identidad que la publicó.
+            'item_id' => (string) ($a['tiktok_item_id'] ?? ''),
+            'identity_type' => (string) ($a['identity_type'] ?? ''),
+            'identity_id' => (string) ($a['identity_id'] ?? ''),
+            'bc_id' => (string) ($a['identity_authorized_bc_id'] ?? ''),
+        ];
     }
 
     /**
@@ -269,7 +313,11 @@ final class TiktokImportacionService
      *  1. la portada del video (file/video/ad/info);
      *  2. la imagen del anuncio (image_ids: en los de video es su portada);
      *  3. en Spark Ads, la portada de la publicación de TikTok (identity/video/info).
+     *     Las identidades BC_AUTH_TT solo responden con el Business Center dueño,
+     *     que el anuncio no informa: se prueban los BC accesibles y se recuerda
+     *     el que funcionó para cada identidad.
      * Cada paso saltea lo que TikTok no deja leer y el siguiente cubre el resto.
+     * TikTok devuelve portadas con http://; su CDN las sirve igual por https.
      *
      * @param list<array{id:int, tiktok_ad_id:string, nombre:string, video_id:string, image_id:string, item_id:string, identity_type:string, identity_id:string, bc_id:string}> $anuncios
      * @return list<string> Nombres de los anuncios con creativo que quedaron sin vista previa.
@@ -300,18 +348,33 @@ final class TiktokImportacionService
             }
         }
 
+        $bcAccesibles = null;
+        $bcPorIdentidad = [];
         foreach ($pendientes as $a) {
-            if (!isset($urls[$a['id']]) && $a['item_id'] !== '') {
-                $portada = $api->portadaPublicacion($advertiserId, $a['item_id'], $a['identity_type'], $a['identity_id'], $a['bc_id']);
+            if (isset($urls[$a['id']]) || $a['item_id'] === '') {
+                continue;
+            }
+            $candidatos = [$a['bc_id'] !== '' ? $a['bc_id'] : null];
+            if ($a['bc_id'] === '' && $a['identity_type'] === 'BC_AUTH_TT') {
+                $bcAccesibles ??= $api->businessCenters();
+                $conocido = $bcPorIdentidad[$a['identity_id']] ?? null;
+                $candidatos = $conocido !== null ? [$conocido] : $bcAccesibles;
+            }
+            foreach ($candidatos as $bc) {
+                $portada = $api->portadaPublicacion($advertiserId, $a['item_id'], $a['identity_type'], $a['identity_id'], $bc);
                 if ($portada !== null) {
                     $urls[$a['id']] = $portada;
+                    if ($bc !== null) {
+                        $bcPorIdentidad[$a['identity_id']] = $bc;
+                    }
+                    break;
                 }
             }
         }
 
         $sinPortada = [];
         foreach ($pendientes as $a) {
-            $url = $urls[$a['id']] ?? null;
+            $url = isset($urls[$a['id']]) ? (string) preg_replace('#^http://#i', 'https://', $urls[$a['id']]) : null;
             $archivo = $url !== null ? $this->imagenes->guardar($url, 'tiktok:' . $a['tiktok_ad_id']) : null;
             if ($url !== null) {
                 $this->repo->upsertImagenUrl($a['id'], $url);
