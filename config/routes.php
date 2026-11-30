@@ -140,6 +140,7 @@ return function (Router $router): void {
     // Reporte combinado: campañas de varias fuentes elegidas por el cliente (mismo controlador que el cliente)
     $router->get('/admin/clientes/{id}/armar-reporte', [ReporteCombinadoController::class, 'mostrar'], $admin);
     $router->post('/admin/clientes/{id}/armar-reporte/reporte.pdf', [ReporteCombinadoController::class, 'pdf'], $adminCsrf);
+    $router->get('/admin/clientes/{id}/armar-reporte/historial/{rid}.pdf', [ReporteCombinadoController::class, 'historialPdf'], $admin);
 
     // Comparativo de campañas del cliente (mismo controlador que el cliente)
     $router->get('/admin/clientes/{id}/comparar', [ComparativoController::class, 'mostrar'], $admin);
@@ -191,6 +192,7 @@ return function (Router $router): void {
 
     $router->get('/cliente/armar-reporte', [ReporteCombinadoController::class, 'mostrar'], $cliente);
     $router->post('/cliente/armar-reporte/reporte.pdf', [ReporteCombinadoController::class, 'pdf'], $clienteCsrf);
+    $router->get('/cliente/armar-reporte/historial/{rid}.pdf', [ReporteCombinadoController::class, 'historialPdf'], $cliente);
 
     $router->get('/cliente/comparar', [ComparativoController::class, 'mostrar'], $cliente);
     $router->post('/cliente/comparar/reporte.pdf', [ComparativoController::class, 'pdf'], $clienteCsrf);

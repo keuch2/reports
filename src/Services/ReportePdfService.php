@@ -288,8 +288,11 @@ final class ReportePdfService
         int $generadoPorUsuarioId,
         ?string $comentarios = null,
         bool $marcaDeAgua = false,
+        string $prefijoArchivo = 'combinado',
     ): array {
-        return $this->generarConPlantilla('pdf/reporte_combinado', 'combinado', $datos,
+        // El prefijo lleva el id del historial: dos reportes distintos del mismo
+        // período no se pisan el archivo.
+        return $this->generarConPlantilla('pdf/reporte_combinado', $prefijoArchivo, $datos,
             $clienteId, $desde, $hasta, $generadoPorUsuarioId, $comentarios, $marcaDeAgua);
     }
 

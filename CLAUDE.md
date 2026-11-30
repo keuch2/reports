@@ -42,6 +42,9 @@ Local: se sirve con el Apache de Homebrew en `http://localhost/reports` (`APP_PA
 - Importaciones largas (redes, TikTok) las conduce el **navegador por tramos**: `iniciar → tramo → … → finalizar`, cada paso una petición JSON corta, para mostrar progreso y evitar timeouts (ver `RedesSocialesController`, `templates/partials/progreso_importacion.php`).
 - La **unidad de asignación a clientes es la campaña**. `PermisosService` gestiona campañas/anuncios ocultos y métricas deshabilitadas por cliente; `DashboardService` filtra todas las consultas por eso. Cualquier consulta nueva de cara al cliente debe respetar esos filtros.
 - El "resultado" de una campaña depende de su objetivo efectivo (`Domain\ObjetivoCampania`): leads, conversaciones, alcance, interacciones, etc.
+- **Armar reporte** (`ReporteCombinadoController` + `ReporteCombinadoService`): el cliente combina campañas de Meta/Google/TikTok, propiedades GA4 y páginas/cuentas de redes en un período; se ve como un dashboard (grupos de anuncios y anuncios vía los parciales `meta_adsets_anuncios`, `google_grupos_anuncios`, `tiktok_grupos_anuncios`, compartidos con los detalles de campaña) y se exporta en PDF. Cada reporte queda en `reportes_combinados` (historial, deduplicado por huella). Las **Plantillas** (`PlantillaPdfRepository::SECCIONES_DISPONIBLES`) deciden sus secciones y las del PDF de Meta.
+- Los dashboards de Meta/Google/TikTok aceptan `campanias=1,2` (`Domain\SeleccionCampanias`) para filtrar campañas en pantalla y en el PDF; nunca amplía lo asignado.
+- Soporte: el número del botón flotante de WhatsApp de los clientes se guarda en `configuracion` (`soporte.whatsapp_numero`) desde Admin → Soporte.
 - Tokens Meta/Google y secretos 2FA se guardan cifrados con `Core\Encryptor` (`APP_KEY`); rotar la key invalida esos datos.
 
 ### Migraciones

@@ -1,8 +1,12 @@
 <?php
 /**
- * "Armar reporte": elegir campañas de Meta, Google Ads y TikTok y propiedades
- * de Analytics para un período, ver el reporte combinado y exportarlo en PDF.
- * Datos de ReporteCombinadoService (mismas consultas que cada dashboard).
+ * "Armar reporte": elegir campañas de Meta, Google Ads y TikTok, propiedades
+ * de Analytics y páginas/cuentas de Facebook e Instagram, un período y una
+ * plantilla; ver el reporte combinado como un dashboard (indicadores contra el
+ * período anterior, grupos de anuncios y anuncios de cada campaña, resumen de
+ * la inversión) y exportarlo en PDF. Cada reporte queda en el historial.
+ *
+ * La plantilla (Plantillas PDF) decide las secciones: en pantalla y en el PDF.
  *
  * @var \MisterCo\Reports\Core\View $view
  * @var \MisterCo\Reports\Domain\Usuario $usuario
@@ -14,11 +18,21 @@
  * @var array<string, list<int>> $seleccion
  * @var \MisterCo\Reports\Domain\PeriodoReporte $periodo
  * @var list<string> $meses_disponibles
+ * @var list<array<string,mixed>> $plantillas
+ * @var array<string,mixed>|null $plantilla
+ * @var list<string> $secciones_plantilla
+ * @var string $nombre
  * @var array<string,mixed>|null $reporte
+ * @var int|null $reporte_id
+ * @var list<array<string,mixed>> $historial
  * @var string|null $error
  */
 
+use MisterCo\Reports\Domain\EtiquetasGoogle;
+use MisterCo\Reports\Domain\EtiquetasTiktok;
+use MisterCo\Reports\Domain\ObjetivoCampania;
 use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Domain\Tendencia;
 use MisterCo\Reports\Services\ReporteCombinadoService;
 
 $nombreMes = static fn (string $m): string => ucfirst(PeriodoReporte::MESES[(int) substr($m, 5, 2) - 1] ?? $m) . ' ' . substr($m, 0, 4);
@@ -28,8 +42,27 @@ $fmtMoneda = static fn ($v, string $mon): string => $v === null ? '—'
     : trim($mon . ' ' . number_format((float) $v, $mon === 'PYG' ? 0 : 2, ',', '.'));
 $fmtResultados = static fn (array $rs): string => $rs === [] ? '—'
     : implode(' · ', array_map(static fn ($r) => number_format((float) $r['cantidad'], 0, ',', '.') . ' ' . $r['etiqueta'], $rs));
+$incluir = static fn (string $s): bool => in_array($s, $secciones_plantilla, true);
 $hayOpciones = array_filter($opciones) !== [];
-$paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
+$plantillaValor = $plantilla !== null ? (string) $plantilla['id'] : 'completo';
+
+// Variación contra el período anterior, igual que el resumen de Meta.
+$vs = $periodo->etiquetaAnterior();
+$delta = static function (?array $d) use ($view, $vs): string {
+    if ($d === null) {
+        return '';
+    }
+
+    return '<span class="delta ' . $d['clase'] . '" title="' . $view->e($vs) . '">'
+        . ($d['flecha'] !== '=' ? '<span aria-hidden="true">' . $d['flecha'] . '</span> ' : '')
+        . $view->e($d['texto']) . '<span class="sr-only"> ' . $view->e($vs) . '</span></span>';
+};
+
+// Parámetros que reproducen un reporte (para el PDF y el historial).
+$paramsReporte = static fn (array $sel, string $desde, string $hasta, string $plantillaV, string $nom): array
+    => ['desde' => $desde, 'hasta' => $hasta, 'plantilla' => $plantillaV]
+        + ($nom !== '' ? ['nombre' => $nom] : [])
+        + ReporteCombinadoService::parametros($sel);
 ?>
 <?= $view->renderPartial('partials/encabezado_cliente', [
     'usuario' => $usuario, 'cliente' => $cliente, 'es_admin' => $es_admin,
@@ -45,7 +78,7 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
         <div class="page-header__texto">
             <span class="page-header__eyebrow">Reporte combinado</span>
             <h1>Armar reporte</h1>
-            <p class="page-header__sub">Elegí campañas de distintas plataformas, propiedades de Analytics y páginas o cuentas de Facebook e Instagram, y un período. Vas a ver el reporte acá y lo podés exportar en PDF.</p>
+            <p class="page-header__sub">Elegí campañas de distintas plataformas, propiedades de Analytics y páginas o cuentas de Facebook e Instagram, un período y una plantilla. Cada reporte queda guardado en el historial.</p>
         </div>
     </div>
 
@@ -82,17 +115,17 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
                 </label>
             </div>
 
-            <h2>2. Campañas y propiedades</h2>
+            <h2>2. Campañas, propiedades y redes</h2>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem">
-                <?php foreach (ReporteCombinadoService::FUENTES as $fuente => $nombre):
+                <?php foreach (ReporteCombinadoService::FUENTES as $fuente => $nombreFuente):
                     $lista = $opciones[$fuente] ?? [];
                     if ($lista === []) continue;
                     $elegidos = array_flip($seleccion[$fuente] ?? []);
                 ?>
                     <fieldset class="fieldset" data-fuente-reporte>
-                        <legend><?= $view->e($nombre) ?> <span class="muted" style="font-weight:normal">(<span data-contador><?= count($elegidos) ?></span> de <?= count($lista) ?>)</span></legend>
+                        <legend><?= $view->e($nombreFuente) ?> <span class="muted" style="font-weight:normal">(<span data-contador><?= count($elegidos) ?></span> de <?= count($lista) ?>)</span></legend>
                         <?php if (count($lista) > 6): ?>
-                            <input type="search" class="field__input field__input--compacto" placeholder="Buscar…" data-buscar aria-label="Buscar en <?= $view->e($nombre) ?>">
+                            <input type="search" class="field__input field__input--compacto" placeholder="Buscar…" data-buscar aria-label="Buscar en <?= $view->e($nombreFuente) ?>">
                         <?php endif; ?>
                         <div class="selector-campanias__lista" style="margin-top:0.5rem">
                             <?php foreach ($lista as $o): ?>
@@ -109,90 +142,126 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
                     </fieldset>
                 <?php endforeach; ?>
             </div>
+
+            <h2>3. Plantilla y nombre</h2>
+            <div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-end">
+                <label class="field" style="min-width:16rem">
+                    <span class="field__label">Plantilla</span>
+                    <select class="field__input" name="plantilla">
+                        <?php foreach ($plantillas as $p): ?>
+                            <option value="<?= (int) $p['id'] ?>" <?= $plantillaValor === (string) $p['id'] ? 'selected' : '' ?>>
+                                <?= $view->e((string) $p['nombre']) ?><?= $p['cliente_id'] !== null ? ' (de este cliente)' : '' ?>
+                            </option>
+                        <?php endforeach; ?>
+                        <option value="completo" <?= $plantillaValor === 'completo' ? 'selected' : '' ?>>Completo (todas las secciones)</option>
+                    </select>
+                </label>
+                <label class="field" style="flex:1;min-width:16rem">
+                    <span class="field__label">Nombre del reporte (opcional)</span>
+                    <input class="field__input" type="text" name="nombre" maxlength="200" value="<?= $view->e($nombre) ?>" placeholder="Ej.: Cierre de noviembre — Días P">
+                </label>
+            </div>
+            <p class="muted" style="margin:0">La plantilla define qué secciones lleva el reporte, en pantalla y en el PDF. Se administran en Plantillas.</p>
             <p><button type="submit" class="btn btn--primary"><?= $view->icono('resumen', 16) ?> Ver reporte</button></p>
         </form>
     <?php endif; ?>
 
     <?php if ($reporte !== null):
         $resumen = $reporte['resumen'];
-        $secciones = $reporte['secciones'];
+        $datos = $reporte['secciones'];
         $total = $resumen['total'];
+        $anterior = $resumen['total_anterior'];
         $mon = $resumen['moneda'];
+        $params = $paramsReporte($seleccion, $periodo->desde, $periodo->hasta, $plantillaValor, $nombre);
     ?>
         <div class="page-header" id="reporte">
             <div class="page-header__texto">
-                <span class="page-header__eyebrow">Reporte</span>
-                <h2 style="margin:0"><?= $view->e($periodo->etiqueta()) ?></h2>
-                <p class="page-header__sub"><?= (int) $reporte['cantidad_elegida'] ?> elemento<?= $reporte['cantidad_elegida'] === 1 ? '' : 's' ?> de <?= count($secciones) ?> fuente<?= count($secciones) === 1 ? '' : 's' ?></p>
+                <span class="page-header__eyebrow">Reporte<?= $plantilla !== null ? ' · ' . $view->e((string) $plantilla['nombre']) : '' ?></span>
+                <h2 style="margin:0"><?= $view->e($nombre !== '' ? $nombre : $periodo->etiqueta()) ?></h2>
+                <p class="page-header__sub"><?= $view->e($periodo->etiqueta()) ?> · <?= (int) $reporte['cantidad_elegida'] ?> elemento<?= $reporte['cantidad_elegida'] === 1 ? '' : 's' ?> de <?= count($datos) ?> fuente<?= count($datos) === 1 ? '' : 's' ?><?= $reporte_id !== null ? ' · guardado en el historial' : '' ?></p>
+            </div>
+            <div class="page-header__acciones">
+                <a href="#exportar" class="btn btn--primary"><?= $view->icono('descargar', 16) ?> Exportar PDF</a>
             </div>
         </div>
 
-        <?php if ($resumen['plataformas'] !== []): ?>
+        <?php if ($resumen['plataformas'] !== [] && $incluir('resumen_ejecutivo')): ?>
             <?php if ($total !== null): ?>
-                <div class="kpi-grid">
-                    <div class="kpi"><span class="kpi__label">Inversión total</span><span class="kpi__value"><?= $view->e($fmtMoneda($total['gasto'], $mon)) ?></span></div>
-                    <div class="kpi"><span class="kpi__label">Impresiones</span><span class="kpi__value"><?= $fmtNum($total['impresiones']) ?></span></div>
-                    <div class="kpi"><span class="kpi__label">Clics</span><span class="kpi__value"><?= $fmtNum($total['clicks']) ?></span></div>
-                    <div class="kpi"><span class="kpi__label">CTR</span><span class="kpi__value"><?= $fmtPct($total['ctr']) ?></span></div>
-                    <div class="kpi"><span class="kpi__label">CPC promedio</span><span class="kpi__value"><?= $view->e($fmtMoneda($total['cpc'], $mon)) ?></span></div>
-                </div>
+                <section class="indicadores" aria-label="Resumen de la inversión">
+                    <?php foreach ([
+                        ['Inversión total', 'gasto', static fn ($v) => $fmtMoneda($v, $mon), null],
+                        ['Impresiones', 'impresiones', $fmtNum, true],
+                        ['Clics', 'clicks', $fmtNum, true],
+                        ['CTR', 'ctr', $fmtPct, true],
+                        ['CPC promedio', 'cpc', static fn ($v) => $fmtMoneda($v, $mon), false],
+                        ['CPM promedio', 'cpm', static fn ($v) => $fmtMoneda($v, $mon), false],
+                    ] as [$etiqueta, $clave, $formato, $subirEsBueno]): ?>
+                        <div class="indicador">
+                            <span class="indicador__label"><?= $view->e($etiqueta) ?></span>
+                            <span class="indicador__valor"><?= $view->e($formato($total[$clave])) ?></span>
+                            <?= $delta(Tendencia::variacion($total[$clave], $anterior[$clave] ?? null, $subirEsBueno)) ?>
+                        </div>
+                    <?php endforeach; ?>
+                </section>
             <?php else: ?>
-                <div class="alert alert--warning">Las plataformas elegidas usan monedas distintas: los totales se muestran por plataforma.</div>
+                <div class="alert alert--warning">Las plataformas elegidas usan monedas distintas: la inversión se muestra por plataforma.</div>
             <?php endif; ?>
 
             <section class="card card--tabla">
                 <div class="card__cabecera"><h2>Por plataforma</h2></div>
                 <div class="tabla-scroll">
                     <table class="table table--datos">
-                        <thead><tr><th scope="col">Plataforma</th><th scope="col" class="num">Campañas</th><th scope="col" class="num">Inversión</th><th scope="col" class="num">Impresiones</th><th scope="col" class="num">Clics</th><th scope="col" class="num">CTR</th><th scope="col" class="num">CPC</th><th scope="col">Resultados</th></tr></thead>
+                        <thead><tr><th scope="col">Plataforma</th><th scope="col" class="num">Campañas</th><th scope="col" class="num">Inversión</th><th scope="col" class="num">Impresiones</th><th scope="col" class="num">Clics</th><th scope="col" class="num">CTR</th><th scope="col" class="num">CPC</th><?php if ($incluir('resultados_por_tipo')): ?><th scope="col">Resultados</th><?php endif; ?></tr></thead>
                         <tbody>
                         <?php foreach ($resumen['plataformas'] as $p): ?>
                             <tr>
                                 <td><strong><?= $view->e($p['nombre']) ?></strong></td>
                                 <td class="num"><?= (int) $p['campanias'] ?></td>
-                                <td class="num"><?= $view->e($fmtMoneda($p['gasto'], $p['moneda'])) ?></td>
+                                <td class="num"><?= $view->e($fmtMoneda($p['gasto'], $p['moneda'])) ?><br><?= $delta(Tendencia::variacion($p['gasto'], $p['anterior']['gasto'] ?? null, null)) ?></td>
                                 <td class="num"><?= $fmtNum($p['impresiones']) ?></td>
                                 <td class="num"><?= $fmtNum($p['clicks']) ?></td>
                                 <td class="num"><?= $fmtPct($p['ctr']) ?></td>
                                 <td class="num"><?= $view->e($fmtMoneda($p['cpc'], $p['moneda'])) ?></td>
-                                <td><?= $view->e($fmtResultados($p['resultados'])) ?></td>
+                                <?php if ($incluir('resultados_por_tipo')): ?><td><?= $view->e($fmtResultados($p['resultados'])) ?></td><?php endif; ?>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
                     </table>
                 </div>
             </section>
+        <?php endif; ?>
 
-            <?php if (count($reporte['evolucion_inversion']) > 1 && $total !== null): ?>
-                <section class="card grafico">
-                    <div class="card__cabecera"><div><h2>Inversión diaria por plataforma</h2><p class="muted"><?= $view->e($mon) ?></p></div></div>
-                    <div class="grafico__lienzo"><canvas id="grafico-combinado" role="img" aria-label="Inversión diaria por plataforma"></canvas></div>
-                </section>
-            <?php endif; ?>
+        <?php if ($incluir('evolucion_diaria') && count($reporte['evolucion_inversion']) > 1 && $total !== null): ?>
+            <section class="card grafico">
+                <div class="card__cabecera"><div><h2>Inversión diaria por plataforma</h2><p class="muted"><?= $view->e($mon) ?></p></div></div>
+                <div class="grafico__lienzo"><canvas id="grafico-combinado" role="img" aria-label="Inversión diaria por plataforma"></canvas></div>
+            </section>
         <?php endif; ?>
 
         <?php foreach (ReporteCombinadoService::PUBLICITARIAS as $fuente):
-            if (!isset($secciones[$fuente])) continue;
-            $s = $secciones[$fuente];
+            if (!isset($datos[$fuente])) continue;
+            $s = $datos[$fuente];
+            $monS = $s['moneda'];
+            if (!$incluir('tabla_campanias') && !$incluir('grupos_y_anuncios')) continue;
         ?>
             <section class="card card--tabla">
                 <div class="card__cabecera"><h2><?= $view->e(ReporteCombinadoService::FUENTES[$fuente]) ?> <span class="contador"><?= count($s['campanias']) ?></span></h2></div>
                 <?php if ($s['campanias'] === []): ?>
                     <p class="muted">Las campañas elegidas no tuvieron actividad en el período.</p>
-                <?php else: ?>
+                <?php elseif ($incluir('tabla_campanias')): ?>
                     <div class="tabla-scroll">
                         <table class="table table--datos">
-                            <thead><tr><th scope="col">Campaña</th><th scope="col" class="num">Inversión</th><th scope="col" class="num">Impresiones</th><th scope="col" class="num">Clics</th><th scope="col" class="num">CTR</th><th scope="col" class="num">CPC</th><th scope="col">Resultados</th></tr></thead>
+                            <thead><tr><th scope="col">Campaña</th><th scope="col" class="num">Inversión</th><th scope="col" class="num">Impresiones</th><th scope="col" class="num">Clics</th><th scope="col" class="num">CTR</th><th scope="col" class="num">CPC</th><?php if ($incluir('resultados_por_tipo')): ?><th scope="col">Resultados</th><?php endif; ?></tr></thead>
                             <tbody>
                             <?php foreach ($s['campanias'] as $c): ?>
                                 <tr>
                                     <td><?= $view->e((string) $c['campania']) ?><br><small class="muted"><?= $view->e((string) ($c['cuenta_nombre'] ?? '')) ?></small></td>
-                                    <td class="num"><?= $view->e($fmtMoneda($c['gasto'], $s['moneda'])) ?></td>
+                                    <td class="num"><?= $view->e($fmtMoneda($c['gasto'], $monS)) ?></td>
                                     <td class="num"><?= $fmtNum($c['impresiones']) ?></td>
                                     <td class="num"><?= $fmtNum($c['clicks']) ?></td>
                                     <td class="num"><?= $fmtPct($c['ctr']) ?></td>
-                                    <td class="num"><?= $view->e($fmtMoneda($c['cpc'], $s['moneda'])) ?></td>
-                                    <td><?= $view->e($fmtResultados($c['resultados'])) ?></td>
+                                    <td class="num"><?= $view->e($fmtMoneda($c['cpc'], $monS)) ?></td>
+                                    <?php if ($incluir('resultados_por_tipo')): ?><td><?= $view->e($fmtResultados($c['resultados'])) ?></td><?php endif; ?>
                                 </tr>
                             <?php endforeach; ?>
                             </tbody>
@@ -200,10 +269,58 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
                     </div>
                 <?php endif; ?>
             </section>
+
+            <?php if ($incluir('grupos_y_anuncios')):
+                foreach ($s['campanias'] as $c):
+                    $cid = (int) $c['campania_id'];
+                    $det = $s['detalle'][$cid] ?? null;
+                    if ($det === null) continue;
+            ?>
+                <details class="card" style="padding-top:0.75rem;padding-bottom:0.75rem">
+                    <summary style="cursor:pointer;font-weight:600">
+                        <?= $view->e(ReporteCombinadoService::FUENTES[$fuente]) ?> › <?= $view->e((string) $c['campania']) ?>
+                        <span class="muted" style="font-weight:normal"> · <?= $view->e($fmtMoneda($c['gasto'], $monS)) ?> · grupos de anuncios y anuncios</span>
+                    </summary>
+                    <div style="margin-top:1rem">
+                        <?php if ($fuente === 'meta'):
+                            $objetivoCam = (string) ObjetivoCampania::objetivoEfectivo('', (string) ($c['objetivo'] ?? ''));
+                        ?>
+                            <?php if ($det['resultados_por_tipo'] !== []): ?>
+                                <p><strong>Resultados:</strong>
+                                    <?= $view->e(implode(' · ', array_map(static fn ($r) => number_format((float) $r['cantidad'], 0, ',', '.') . ' '
+                                        . (['conversaciones' => 'conversaciones de WhatsApp', 'leads' => 'clientes potenciales', 'interacciones' => 'interacciones', 'visitas' => 'visitas a destino'][$r['tipo']] ?? $r['tipo'])
+                                        . ($r['costo'] !== null ? ' (' . $fmtMoneda($r['costo'], $monS) . ' c/u)' : ''), $det['resultados_por_tipo']))) ?>
+                                </p>
+                            <?php endif; ?>
+                            <?= $view->renderPartial('partials/meta_adsets_anuncios', [
+                                'adsets' => $det['adsets'],
+                                'anuncios_por_adset' => $det['anuncios_por_adset'],
+                                'objetivoCampania' => (string) ($c['objetivo'] ?? ''),
+                                'mon' => $monS,
+                                'fmtMoneda' => static fn ($v) => $monS === 'PYG' ? number_format((float) ceil((float) $v), 0, ',', '.') : number_format((float) $v, 2, ',', '.'),
+                                'fmtNum' => $fmtNum,
+                                'fmtPct' => $fmtPct,
+                                'labelResultadosCorto' => ObjetivoCampania::nombreCortoResultados($objetivoCam),
+                                'ocultarConversaciones' => ObjetivoCampania::conversacionesEsRedundante($objetivoCam),
+                                'ocultarLeads' => ObjetivoCampania::leadsEsRedundante($objetivoCam),
+                            ]) ?>
+                        <?php elseif ($fuente === 'google_ads'): ?>
+                            <?= $view->renderPartial('partials/google_grupos_anuncios', [
+                                'campania' => $c, 'moneda' => $monS, 'grupos' => $det['grupos'], 'anuncios' => $det['anuncios'],
+                            ]) ?>
+                        <?php else: ?>
+                            <p><strong>Objetivo:</strong> <?= $view->e(EtiquetasTiktok::objetivo($c['objetivo'] ?? null)) ?> · <strong>Resultado:</strong> <?= $view->e($fmtResultados($c['resultados'])) ?></p>
+                            <?= $view->renderPartial('partials/tiktok_grupos_anuncios', [
+                                'moneda' => $monS, 'grupos' => $det['grupos'], 'anuncios' => $det['anuncios'],
+                            ]) ?>
+                        <?php endif; ?>
+                    </div>
+                </details>
+            <?php endforeach; endif; ?>
         <?php endforeach; ?>
 
-        <?php if (isset($secciones['analytics'])):
-            $a = $secciones['analytics'];
+        <?php if (isset($datos['analytics'])):
+            $a = $datos['analytics'];
             $t = $a['totales'];
         ?>
             <section class="card">
@@ -232,7 +349,7 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
                         <thead><tr><th>Canal</th><th class="num">Sesiones</th><th class="num">Usuarios</th><th class="num">Eventos clave</th></tr></thead>
                         <tbody>
                         <?php foreach (array_slice($a['canales'], 0, 8) as $c): ?>
-                            <tr><td><?= $view->e(\MisterCo\Reports\Domain\EtiquetasGoogle::canal((string) $c['canal'])) ?></td><td class="num"><?= $fmtNum($c['sesiones']) ?></td><td class="num"><?= $fmtNum($c['usuarios']) ?></td><td class="num"><?= $fmtNum($c['eventos_clave']) ?></td></tr>
+                            <tr><td><?= $view->e(EtiquetasGoogle::canal((string) $c['canal'])) ?></td><td class="num"><?= $fmtNum($c['sesiones']) ?></td><td class="num"><?= $fmtNum($c['usuarios']) ?></td><td class="num"><?= $fmtNum($c['eventos_clave']) ?></td></tr>
                         <?php endforeach; ?>
                         </tbody>
                     </table>
@@ -241,8 +358,8 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
         <?php endif; ?>
 
         <?php foreach (['facebook', 'instagram'] as $red):
-            if (!isset($secciones[$red])) continue;
-            $r = $secciones[$red];
+            if (!isset($datos[$red])) continue;
+            $r = $datos[$red];
             $t = $r['totales'];
         ?>
             <section class="card">
@@ -266,45 +383,97 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
                         </tbody>
                     </table>
                 <?php endif; ?>
-                <?php if ($r['publicaciones'] !== []): ?>
+                <?php if ($incluir('publicaciones') && $r['publicaciones'] !== []): ?>
                     <h3 style="margin-top:1rem">Publicaciones con más interacciones</h3>
-                    <table class="table">
-                        <thead><tr><th>Publicación</th><th>Fecha</th><th class="num">Me gusta</th><th class="num">Comentarios</th><th class="num">Compartidos</th></tr></thead>
-                        <tbody>
-                        <?php foreach ($r['publicaciones'] as $p): ?>
-                            <tr>
-                                <td><?= $view->e(mb_strimwidth((string) ($p['texto'] ?? ''), 0, 90, '…') ?: '(sin texto)') ?><?php if (!empty($p['permalink'])): ?> <a href="<?= $view->e((string) $p['permalink']) ?>" target="_blank" rel="noopener noreferrer">Ver ↗</a><?php endif; ?><br><small class="muted"><?= $view->e((string) $p['cuenta']) ?></small></td>
-                                <td><small><?= $view->e(substr((string) $p['publicado_en'], 0, 10)) ?></small></td>
-                                <td class="num"><?= $fmtNum($p['me_gusta']) ?></td>
-                                <td class="num"><?= $fmtNum($p['comentarios']) ?></td>
-                                <td class="num"><?= $fmtNum($p['compartidos']) ?></td>
-                            </tr>
+                    <div class="publicaciones">
+                        <?php foreach ($r['publicaciones'] as $p):
+                            $imagen = $view->urlImagen($p['imagen_local'] ?? null, $p['imagen_url'] ?? null);
+                        ?>
+                            <article class="publicacion">
+                                <?php if ($imagen !== ''): ?>
+                                    <img class="publicacion__imagen" src="<?= $view->e($imagen) ?>" alt="" loading="lazy" referrerpolicy="no-referrer">
+                                <?php else: ?>
+                                    <div class="publicacion__imagen publicacion__imagen--vacia">Imagen no disponible</div>
+                                <?php endif; ?>
+                                <div class="publicacion__cuerpo">
+                                    <small class="muted"><?= $view->e((string) $p['cuenta']) ?> · <?= $view->e(substr((string) $p['publicado_en'], 0, 10)) ?></small>
+                                    <p class="publicacion__texto"><?= $view->e(mb_strimwidth((string) ($p['texto'] ?? ''), 0, 160, '…')) ?></p>
+                                    <p class="publicacion__texto"><?= $fmtNum($p['me_gusta']) ?> me gusta · <?= $fmtNum($p['comentarios']) ?> comentarios · <?= $fmtNum($p['compartidos']) ?> compartidos</p>
+                                    <?php if (!empty($p['permalink'])): ?><a class="publicacion__link" href="<?= $view->e((string) $p['permalink']) ?>" target="_blank" rel="noopener noreferrer">Ver publicación ↗</a><?php endif; ?>
+                                </div>
+                            </article>
                         <?php endforeach; ?>
-                        </tbody>
-                    </table>
+                    </div>
                 <?php endif; ?>
             </section>
         <?php endforeach; ?>
 
-        <section class="card">
+        <?php if ($incluir('costos')): ?>
+            <?php foreach ($resumen['por_moneda'] as $monCosto => $gastoCosto): ?>
+                <?php if (count($resumen['por_moneda']) > 1): ?><h3>Resumen de la inversión en <?= $view->e($monCosto) ?></h3><?php endif; ?>
+                <?= $view->renderPartial('partials/costos_campania', ['totales' => ['gasto' => $gastoCosto], 'mon' => $monCosto]) ?>
+            <?php endforeach; ?>
+        <?php endif; ?>
+
+        <section class="card" id="exportar">
             <h2>Exportar en PDF</h2>
             <form method="POST" action="<?= $view->url($base . '/reporte.pdf') ?>" class="form-stack">
                 <?= $view->csrfField() ?>
-                <input type="hidden" name="desde" value="<?= $view->e($periodo->desde) ?>">
-                <input type="hidden" name="hasta" value="<?= $view->e($periodo->hasta) ?>">
-                <?php foreach ($paramsSeleccion as $k => $v): ?>
+                <?php foreach ($params as $k => $v): ?>
                     <input type="hidden" name="<?= $view->e($k) ?>" value="<?= $view->e($v) ?>">
                 <?php endforeach; ?>
-                <label class="field">
-                    <span class="field__label">Comentarios estratégicos (opcional)</span>
-                    <textarea class="field__input" name="comentarios" rows="4" placeholder="Agregá contexto, logros del período, recomendaciones..."></textarea>
-                </label>
+                <?php if ($incluir('comentarios')): ?>
+                    <label class="field">
+                        <span class="field__label">Comentarios estratégicos (opcional)</span>
+                        <textarea class="field__input" name="comentarios" rows="4" placeholder="Agregá contexto, logros del período, recomendaciones..."></textarea>
+                    </label>
+                <?php endif; ?>
                 <label style="display:flex;gap:0.5rem;align-items:center;cursor:pointer">
                     <input type="checkbox" name="marca_de_agua" value="1">
                     <span>Marca de agua "CONFIDENCIAL" en el PDF</span>
                 </label>
                 <p><button type="submit" class="btn btn--primary"><?= $view->icono('descargar', 16) ?> Descargar PDF</button></p>
             </form>
+        </section>
+    <?php endif; ?>
+
+    <?php if ($historial !== []): ?>
+        <section class="card card--tabla" id="historial">
+            <div class="card__cabecera"><h2>Historial de reportes <span class="contador"><?= count($historial) ?></span></h2></div>
+            <div class="tabla-scroll">
+                <table class="table table--datos">
+                    <thead><tr><th scope="col">Reporte</th><th scope="col">Período</th><th scope="col" class="num">Inversión</th><th scope="col">Último armado</th><th scope="col">Acciones</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($historial as $h):
+                        $inversion = [];
+                        foreach ($h['resumen'] as $p) {
+                            $inversion[$p['moneda']] = ($inversion[$p['moneda']] ?? 0) + (float) $p['gasto'];
+                        }
+                        $abrir = $view->url($base) . '?' . http_build_query($paramsReporte(
+                            array_map(static fn ($ids) => array_map('intval', (array) $ids), $h['seleccion']),
+                            (string) $h['rango_inicio'], (string) $h['rango_fin'],
+                            $h['plantilla_id'] !== null ? (string) $h['plantilla_id'] : 'completo', ''
+                        )) . '#reporte';
+                    ?>
+                        <tr>
+                            <td>
+                                <strong><?= $view->e((string) $h['nombre']) ?></strong>
+                                <br><small class="muted"><?= $view->e(implode(', ', array_map(static fn ($f) => ReporteCombinadoService::FUENTES[$f] ?? $f, array_keys($h['seleccion'])))) ?><?= $h['plantilla_nombre'] ? ' · ' . $view->e((string) $h['plantilla_nombre']) : '' ?></small>
+                            </td>
+                            <td><small><?= $view->e(date('d/m/Y', strtotime((string) $h['rango_inicio']))) ?> → <?= $view->e(date('d/m/Y', strtotime((string) $h['rango_fin']))) ?></small></td>
+                            <td class="num"><?= $inversion === [] ? '—' : $view->e(implode(' · ', array_map(static fn ($m, $g) => $fmtMoneda($g, (string) $m), array_keys($inversion), $inversion))) ?></td>
+                            <td><small><?= $view->e(date('d/m/Y H:i', strtotime((string) $h['actualizado_en']))) ?> · <?= $view->e((string) $h['actualizado_por']) ?><?= (int) $h['veces'] > 1 ? ' · ' . (int) $h['veces'] . ' veces' : '' ?></small></td>
+                            <td style="white-space:nowrap">
+                                <a href="<?= $view->e($abrir) ?>" class="btn btn--secondary btn--sm">Abrir</a>
+                                <?php if (!empty($h['pdf_ruta'])): ?>
+                                    <a href="<?= $view->url($base . '/historial/' . (int) $h['id'] . '.pdf') ?>" class="btn btn--link btn--sm"><?= $view->icono('descargar', 14) ?> PDF</a>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
         </section>
     <?php endif; ?>
 </section>
@@ -354,7 +523,7 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
 })();
 </script>
 
-<?php if ($reporte !== null && count($reporte['evolucion_inversion']) > 1 && $reporte['resumen']['total'] !== null): ?>
+<?php if ($reporte !== null && $incluir('evolucion_diaria') && count($reporte['evolucion_inversion']) > 1 && $reporte['resumen']['total'] !== null): ?>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
 (function () {

@@ -18,6 +18,7 @@ use MisterCo\Reports\Repositories\MetricaCatalogoRepository;
 use MisterCo\Reports\Repositories\MetricaSnapshotRepository;
 use MisterCo\Reports\Repositories\PlantillaPdfRepository;
 use MisterCo\Reports\Repositories\RedesSocialesRepository;
+use MisterCo\Reports\Repositories\ReporteCombinadoRepository;
 use MisterCo\Reports\Repositories\TiktokAdsRepository;
 use MisterCo\Reports\Repositories\UsuarioRepository;
 use MisterCo\Reports\Services\AuditService;
@@ -147,6 +148,7 @@ final class Application
         $container->bind(ImportacionGoogleRepository::class, fn (Container $c) => new ImportacionGoogleRepository($c->get(Database::class)));
         $container->bind(RedesSocialesRepository::class, fn (Container $c) => new RedesSocialesRepository($c->get(Database::class)));
         $container->bind(TiktokAdsRepository::class, fn (Container $c) => new TiktokAdsRepository($c->get(Database::class)));
+        $container->bind(ReporteCombinadoRepository::class, fn (Container $c) => new ReporteCombinadoRepository($c->get(Database::class)));
         $container->bind(ImportacionTiktokRepository::class, fn (Container $c) => new ImportacionTiktokRepository($c->get(Database::class)));
 
         // Servicios de dominio

@@ -15,6 +15,8 @@ final class PlantillaPdfRepository
         'tabla_campanias' => 'Tabla de campañas',
         'evolucion_diaria' => 'Evolución diaria',
         'costos' => 'Costos del período (comisión + IVA)',
+        'grupos_y_anuncios' => 'Grupos de anuncios y anuncios (reporte combinado)',
+        'publicaciones' => 'Publicaciones destacadas de Facebook e Instagram (reporte combinado)',
         'comentarios' => 'Comentarios estratégicos',
     ];
 
@@ -52,6 +54,23 @@ final class PlantillaPdfRepository
               WHERE cliente_id = :c OR cliente_id IS NULL
            ORDER BY cliente_id IS NULL ASC
               LIMIT 1',
+            ['c' => $clienteId]
+        );
+    }
+
+    /**
+     * Plantillas que puede usar un cliente: las generales y las propias, la
+     * propia primero (es la que paraCliente() elige por defecto).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function disponiblesParaCliente(int $clienteId): array
+    {
+        return $this->db->select(
+            'SELECT id, nombre, descripcion, estructura, cliente_id
+               FROM reportes_pdf_plantillas
+              WHERE cliente_id = :c OR cliente_id IS NULL
+           ORDER BY cliente_id IS NULL ASC, nombre',
             ['c' => $clienteId]
         );
     }

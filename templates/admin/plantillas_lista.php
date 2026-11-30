@@ -16,7 +16,7 @@
 
     <article class="card">
         <?php if ($plantillas === []): ?>
-            <p class="muted">Aún no hay plantillas. La generación de PDF usa una estructura por defecto si no hay plantilla.</p>
+            <p class="muted">Aún no hay plantillas. Sin plantillas, el PDF de Meta Ads y "Armar reporte" incluyen todas las secciones.</p>
         <?php else: ?>
             <table class="table">
                 <thead><tr><th>Nombre</th><th>Aplica a</th><th>Secciones</th><th></th></tr></thead>

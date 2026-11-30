@@ -45,7 +45,7 @@ $action = $esEdicion ? '/admin/plantillas/' . (int) $plantilla['id'] : '/admin/p
 
             <fieldset class="fieldset">
                 <legend>Secciones del reporte</legend>
-                <p class="muted">Marcá las secciones a incluir.</p>
+                <p class="muted">Marcá las secciones a incluir. Aplican al PDF de Meta Ads y a "Armar reporte" (en pantalla y en su PDF); las marcadas "reporte combinado" solo a este último.</p>
                 <?php foreach ($secciones_disponibles as $codigo => $label): ?>
                     <label style="display:flex;gap:0.5rem;align-items:center;cursor:pointer">
                         <input type="checkbox" name="secciones[]" value="<?= $view->e($codigo) ?>"

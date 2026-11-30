@@ -144,12 +144,15 @@ final class ReporteCombinadoService
 
     /**
      * @param array<string, list<int>> $seleccion
+     * @param bool $conDetalle Grupos de anuncios y anuncios de cada campaña (sección grupos_y_anuncios).
      * @return array<string, mixed>
      */
-    public function datos(int $clienteId, PeriodoReporte $periodo, array $seleccion): array
+    public function datos(int $clienteId, PeriodoReporte $periodo, array $seleccion, bool $conDetalle = true): array
     {
         [$desde, $hasta] = [$periodo->desde, $periodo->hasta];
+        [$desdeAnt, $hastaAnt] = $periodo->rangoAnterior();
         $secciones = [];
+        $conActividad = static fn (array $c): bool => (float) $c['gasto'] > 0 || (int) $c['impresiones'] > 0;
 
         if (isset($seleccion['meta'])) {
             $ids = $seleccion['meta'];
@@ -158,10 +161,29 @@ final class ReporteCombinadoService
                 $campanias[$i]['resultados'] = $this->resultadosMeta($c);
             }
             $totales = $this->meta->totalesGlobales($clienteId, $desde, $hasta, $ids);
+            $anterior = $this->meta->totalesGlobales($clienteId, $desdeAnt, $hastaAnt, $ids);
+            $detalle = [];
+            if ($conDetalle) {
+                foreach (array_filter($campanias, $conActividad) as $c) {
+                    $cid = (int) $c['campania_id'];
+                    $porAdset = [];
+                    foreach ($this->meta->anunciosDeCampaniaConMetricas($clienteId, $cid, $desde, $hasta) as $a) {
+                        $porAdset[(int) $a['adset_id']][] = $a;
+                    }
+                    $detalle[$cid] = [
+                        'adsets' => $this->meta->adsetsDeCampaniaConMetricas($clienteId, $cid, $desde, $hasta),
+                        'anuncios_por_adset' => $porAdset,
+                        'resultados_por_tipo' => $this->meta->resultadosPorTipoCampania($clienteId, $cid, $desde, $hasta),
+                    ];
+                }
+            }
             $secciones['meta'] = [
                 'moneda' => (string) ($campanias[0]['moneda'] ?? ''),
                 'totales' => ['gasto' => (float) $totales['gasto'], 'impresiones' => (int) $totales['impresiones'],
                     'clicks' => (int) $totales['clicks_totales'], 'alcance' => (int) $totales['alcance']],
+                'anterior' => ['gasto' => (float) $anterior['gasto'], 'impresiones' => (int) $anterior['impresiones'],
+                    'clicks' => (int) $anterior['clicks_totales']],
+                'detalle' => $detalle,
                 'resultados' => array_map(
                     fn ($r) => ['cantidad' => (float) $r['cantidad'], 'etiqueta' => self::RESULTADOS_META[$r['tipo']] ?? $r['tipo'], 'costo' => $r['costo']],
                     $this->meta->resultadosPorTipoGlobal($clienteId, $desde, $hasta, $ids)
@@ -175,9 +197,22 @@ final class ReporteCombinadoService
             $ids = $seleccion['google_ads'];
             $totales = $this->googleAds->totales($clienteId, $desde, $hasta, $ids);
             $campanias = $this->googleAds->porCampania($clienteId, $desde, $hasta, $ids);
+            $anterior = $this->googleAds->totales($clienteId, $desdeAnt, $hastaAnt, $ids);
+            $detalle = [];
+            if ($conDetalle) {
+                foreach (array_filter($campanias, $conActividad) as $c) {
+                    $cid = (int) $c['campania_id'];
+                    $detalle[$cid] = [
+                        'grupos' => $this->googleAds->porGrupo($clienteId, $desde, $hasta, $cid),
+                        'anuncios' => $this->googleAds->porAnuncio($clienteId, $desde, $hasta, $cid),
+                    ];
+                }
+            }
             $secciones['google_ads'] = [
                 'moneda' => (string) ($campanias[0]['moneda'] ?? $this->monedaGoogle($clienteId)),
                 'totales' => $totales,
+                'anterior' => ['gasto' => (float) $anterior['gasto'], 'impresiones' => (int) $anterior['impresiones'], 'clicks' => (int) $anterior['clicks']],
+                'detalle' => $detalle,
                 'resultados' => $totales['conversiones'] > 0
                     ? [['cantidad' => (float) $totales['conversiones'], 'etiqueta' => 'conversiones', 'costo' => $totales['costo_por_conversion']]]
                     : [],
@@ -189,9 +224,21 @@ final class ReporteCombinadoService
 
         if (isset($seleccion['tiktok'])) {
             $d = $this->tiktok->datos($clienteId, $periodo, $seleccion['tiktok']);
+            $detalle = [];
+            if ($conDetalle) {
+                foreach (array_filter($d['campanias'], $conActividad) as $c) {
+                    $dc = $this->tiktok->datosCampania($clienteId, (int) $c['campania_id'], $periodo);
+                    if ($dc !== null) {
+                        $detalle[(int) $c['campania_id']] = ['grupos' => $dc['grupos'], 'anuncios' => $dc['anuncios'], 'resultado' => $dc['resultado']];
+                    }
+                }
+            }
             $secciones['tiktok'] = [
                 'moneda' => (string) $d['moneda'],
                 'totales' => $d['totales'],
+                'anterior' => ['gasto' => (float) $d['totales_anterior']['gasto'], 'impresiones' => (int) $d['totales_anterior']['impresiones'],
+                    'clicks' => (int) $d['totales_anterior']['clicks']],
+                'detalle' => $detalle,
                 'resultados' => array_values(array_map(
                     static fn ($r) => ['cantidad' => (float) $r['cantidad'], 'etiqueta' => mb_strtolower($r['plural']), 'costo' => $r['costo']],
                     $d['resultados']
@@ -246,7 +293,7 @@ final class ReporteCombinadoService
      * plataformas usan la misma moneda.
      *
      * @param array<string, array<string, mixed>> $secciones
-     * @return array{plataformas: list<array<string, mixed>>, total: ?array<string, mixed>, moneda: string}
+     * @return array{plataformas: list<array<string, mixed>>, total: ?array<string, mixed>, total_anterior: ?array<string, mixed>, moneda: string, por_moneda: array<string, float>}
      */
     private function resumen(array $secciones): array
     {
@@ -271,26 +318,68 @@ final class ReporteCombinadoService
                 'cpc' => $clicks > 0 ? $gasto / $clicks : null,
                 'cpm' => $impresiones > 0 ? $gasto / $impresiones * 1000 : null,
                 'resultados' => $s['resultados'],
+                'anterior' => self::conDerivadas($s['anterior']),
             ];
+        }
+        // Resumen de la inversión (costos) por moneda: una tabla por cada una.
+        $porMoneda = [];
+        foreach ($plataformas as $p) {
+            $porMoneda[$p['moneda']] = ($porMoneda[$p['moneda']] ?? 0.0) + $p['gasto'];
         }
 
         $monedas = array_unique(array_filter(array_column($plataformas, 'moneda')));
         $total = null;
+        $totalAnterior = null;
         if ($plataformas !== [] && count($monedas) <= 1) {
-            $gasto = array_sum(array_column($plataformas, 'gasto'));
-            $impresiones = array_sum(array_column($plataformas, 'impresiones'));
-            $clicks = array_sum(array_column($plataformas, 'clicks'));
-            $total = [
-                'gasto' => $gasto,
-                'impresiones' => $impresiones,
-                'clicks' => $clicks,
-                'ctr' => $impresiones > 0 ? $clicks / $impresiones * 100 : null,
-                'cpc' => $clicks > 0 ? $gasto / $clicks : null,
-                'cpm' => $impresiones > 0 ? $gasto / $impresiones * 1000 : null,
-            ];
+            $sumar = static fn (array $filas): array => self::conDerivadas([
+                'gasto' => array_sum(array_column($filas, 'gasto')),
+                'impresiones' => array_sum(array_column($filas, 'impresiones')),
+                'clicks' => array_sum(array_column($filas, 'clicks')),
+            ]);
+            $total = $sumar($plataformas);
+            $totalAnterior = $sumar(array_column($plataformas, 'anterior'));
         }
 
-        return ['plataformas' => $plataformas, 'total' => $total, 'moneda' => (string) (reset($monedas) ?: '')];
+        return [
+            'plataformas' => $plataformas,
+            'total' => $total,
+            'total_anterior' => $totalAnterior,
+            'moneda' => (string) (reset($monedas) ?: ''),
+            'por_moneda' => $porMoneda,
+        ];
+    }
+
+    /**
+     * Inversión por plataforma para guardar en el historial (referencia).
+     *
+     * @param array<string, mixed> $resumen Salida de resumen().
+     * @return list<array{fuente:string, nombre:string, moneda:string, gasto:float}>
+     */
+    public static function resumenParaHistorial(array $resumen): array
+    {
+        return array_map(static fn (array $p): array => [
+            'fuente' => $p['fuente'], 'nombre' => $p['nombre'], 'moneda' => $p['moneda'], 'gasto' => round((float) $p['gasto'], 2),
+        ], $resumen['plataformas']);
+    }
+
+    /**
+     * @param array<string, int|float> $t gasto, impresiones, clicks
+     * @return array<string, int|float|null>
+     */
+    private static function conDerivadas(array $t): array
+    {
+        $gasto = (float) ($t['gasto'] ?? 0);
+        $impresiones = (int) ($t['impresiones'] ?? 0);
+        $clicks = (int) ($t['clicks'] ?? 0);
+
+        return [
+            'gasto' => $gasto,
+            'impresiones' => $impresiones,
+            'clicks' => $clicks,
+            'ctr' => $impresiones > 0 ? $clicks / $impresiones * 100 : null,
+            'cpc' => $clicks > 0 ? $gasto / $clicks : null,
+            'cpm' => $impresiones > 0 ? $gasto / $impresiones * 1000 : null,
+        ];
     }
 
     /**
