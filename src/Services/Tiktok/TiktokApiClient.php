@@ -24,6 +24,8 @@ final class TiktokApiClient
     private const POR_PAGINA = 1000;
     /** Límite de frecuencia (QPS) de TikTok: se reintenta. */
     private const CODIGO_LIMITE = 40100;
+    /** Sin permiso sobre algún recurso pedido (p. ej. imágenes de otra cuenta). */
+    private const CODIGO_SIN_PERMISO = 40001;
 
     private Client $http;
 
@@ -109,46 +111,138 @@ final class TiktokApiClient
     }
 
     /**
-     * Portadas de los videos de anuncios (hasta 60 por llamada).
+     * Portadas de los videos de anuncios (hasta 60 por llamada). Los videos a
+     * los que TikTok no da acceso se saltean (ver porLotesConPermiso).
      *
      * @param list<string> $videoIds
-     * @return array<string, string> video_id => URL de la portada
+     * @return array{0: array<string, string>, 1: list<string>} [video_id => URL de la portada, ids sin permiso]
      */
     public function portadasVideo(string $advertiserId, array $videoIds): array
     {
-        $portadas = [];
-        foreach (array_chunk(array_values(array_unique($videoIds)), 60) as $lote) {
-            $data = $this->get('file/video/ad/info/', ['advertiser_id' => $advertiserId, 'video_ids' => $lote]);
-            foreach ((array) ($data['list'] ?? []) as $v) {
+        return $this->porLotesConPermiso('file/video/ad/info/', $advertiserId, 'video_ids', $videoIds, 60,
+            static function (array $v): ?array {
                 $url = (string) ($v['video_cover_url'] ?? $v['poster_url'] ?? '');
-                if ($url !== '' && isset($v['video_id'])) {
-                    $portadas[(string) $v['video_id']] = $url;
-                }
-            }
-        }
 
-        return $portadas;
+                return $url !== '' && isset($v['video_id']) ? [(string) $v['video_id'], $url] : null;
+            });
     }
 
     /**
-     * URLs de imágenes de anuncios (hasta 100 por llamada).
+     * URLs de imágenes de anuncios (hasta 100 por llamada). Las imágenes a las
+     * que TikTok no da acceso se saltean (ver porLotesConPermiso).
      *
      * @param list<string> $imageIds
-     * @return array<string, string> image_id => URL
+     * @return array{0: array<string, string>, 1: list<string>} [image_id => URL, ids sin permiso]
      */
     public function urlsImagenes(string $advertiserId, array $imageIds): array
     {
-        $urls = [];
-        foreach (array_chunk(array_values(array_unique($imageIds)), 100) as $lote) {
-            $data = $this->get('file/image/ad/info/', ['advertiser_id' => $advertiserId, 'image_ids' => $lote]);
-            foreach ((array) ($data['list'] ?? []) as $i) {
-                if (isset($i['image_id'], $i['image_url'])) {
-                    $urls[(string) $i['image_id']] = (string) $i['image_url'];
+        return $this->porLotesConPermiso('file/image/ad/info/', $advertiserId, 'image_ids', $imageIds, 100,
+            static fn (array $i): ?array => isset($i['image_id'], $i['image_url']) ? [(string) $i['image_id'], (string) $i['image_url']] : null);
+    }
+
+    /**
+     * Portada de la publicación de TikTok que promociona un Spark Ad, leída
+     * desde la identidad del anuncio (identity/video/info). null si TikTok no
+     * la da: no corta la importación. La respuesta se recorre buscando la
+     * primera URL de portada/miniatura, sin depender de un nombre de campo.
+     */
+    public function portadaPublicacion(string $advertiserId, string $itemId, string $identityType, string $identityId, ?string $bcId): ?string
+    {
+        if ($itemId === '' || $identityType === '' || $identityId === '') {
+            return null;
+        }
+        $query = ['advertiser_id' => $advertiserId, 'item_id' => $itemId, 'identity_type' => $identityType, 'identity_id' => $identityId];
+        if ($bcId !== null && $bcId !== '') {
+            $query['identity_authorized_bc_id'] = $bcId;
+        }
+        try {
+            $data = $this->get('identity/video/info/', $query);
+        } catch (TiktokApiException $e) {
+            if ($e->esTokenInvalido()) {
+                throw $e;
+            }
+
+            return null;
+        }
+
+        return self::buscarUrlPortada($data);
+    }
+
+    /** Primera URL https bajo una clave de portada/miniatura (cover, poster, thumbnail). */
+    private static function buscarUrlPortada(array $datos): ?string
+    {
+        foreach ($datos as $clave => $valor) {
+            if (is_string($valor) && preg_match('/cover|poster|thumbnail/i', (string) $clave) && str_starts_with($valor, 'https://')) {
+                return $valor;
+            }
+        }
+        foreach ($datos as $valor) {
+            if (is_array($valor) && ($url = self::buscarUrlPortada($valor)) !== null) {
+                return $url;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Consulta archivos por lotes. TikTok rechaza el lote ENTERO (40001
+     * "Insufficient permissions for some images: [id id …]") si alguno no es
+     * accesible para la cuenta, p. ej. imágenes de otra cuenta o de la
+     * biblioteca del Business Center. Se reintenta sin los ids que nombra el
+     * error; si no los nombra, de a uno. Así se obtienen todos los accesibles.
+     *
+     * @param list<string> $ids
+     * @param callable(array<string, mixed>): ?array{0: string, 1: string} $extraer
+     * @return array{0: array<string, string>, 1: list<string>}
+     */
+    private function porLotesConPermiso(string $endpoint, string $advertiserId, string $campo, array $ids, int $tamanio, callable $extraer): array
+    {
+        $resultado = [];
+        $sinPermiso = [];
+        $pendientes = array_chunk(array_values(array_unique(array_filter($ids))), $tamanio);
+        while (($lote = array_shift($pendientes)) !== null) {
+            if ($lote === []) {
+                continue;
+            }
+            try {
+                $data = $this->get($endpoint, ['advertiser_id' => $advertiserId, $campo => $lote]);
+            } catch (TiktokApiException $e) {
+                if ($e->tiktokCode !== self::CODIGO_SIN_PERMISO) {
+                    throw $e;
+                }
+                $rechazados = array_values(array_intersect($lote, self::idsDelError($e->getMessage())));
+                if ($rechazados !== []) {
+                    array_push($sinPermiso, ...$rechazados);
+                    array_unshift($pendientes, array_values(array_diff($lote, $rechazados)));
+                } elseif (count($lote) > 1) {
+                    foreach (array_reverse($lote) as $id) {
+                        array_unshift($pendientes, [$id]);
+                    }
+                } else {
+                    $sinPermiso[] = $lote[0];
+                }
+                continue;
+            }
+            foreach ((array) ($data['list'] ?? []) as $fila) {
+                $par = $extraer((array) $fila);
+                if ($par !== null) {
+                    $resultado[$par[0]] = $par[1];
                 }
             }
         }
 
-        return $urls;
+        return [$resultado, $sinPermiso];
+    }
+
+    /** @return list<string> Ids entre corchetes del mensaje de error de TikTok. */
+    private static function idsDelError(string $mensaje): array
+    {
+        if (!preg_match('/\[([^\]]*)\]/', $mensaje, $m)) {
+            return [];
+        }
+
+        return array_values(array_filter(preg_split('/[\s,]+/', trim($m[1])) ?: []));
     }
 
     /**

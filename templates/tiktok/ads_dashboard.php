@@ -203,7 +203,9 @@ $query = $periodo->query() !== '' ? '?' . $periodo->query() : '';
                             <?php if ($imagen !== ''): ?>
                                 <img class="publicacion__imagen" src="<?= $view->e($imagen) ?>" alt="" loading="lazy" referrerpolicy="no-referrer">
                             <?php else: ?>
-                                <div class="publicacion__imagen publicacion__imagen--vacia">Sin portada</div>
+                                <div class="publicacion__imagen publicacion__imagen--vacia" role="img" aria-label="<?= $a['video_id'] ? 'Anuncio de video sin vista previa' : 'Anuncio sin vista previa' ?>">
+                                    <span><?= $view->icono('tiktok', 32) ?><br><?= $a['video_id'] ? 'Video' : 'Sin vista previa' ?></span>
+                                </div>
                             <?php endif; ?>
                             <div class="publicacion__cuerpo">
                                 <strong><?= $view->e((string) $a['nombre']) ?></strong>

@@ -126,7 +126,9 @@ $variacion = static function (?array $d) use ($vs): string {
                 <?php if ($archivo !== null): ?>
                     <img src="<?= $view->e($archivo) ?>" alt="" style="max-width:26mm; max-height:46mm">
                 <?php else: ?>
-                    <span class="muted">Sin portada</span>
+                    <div style="width:26mm;height:46mm;background:#eef0f7;color:#5b6275;text-align:center;font-size:8pt;padding-top:18mm">
+                        <?= !empty($a['video_id']) ? '&#9654; Video' : 'Sin vista previa' ?>
+                    </div>
                 <?php endif; ?>
             </td>
             <td>

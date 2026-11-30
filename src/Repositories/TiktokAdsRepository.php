@@ -120,6 +120,25 @@ final class TiktokAdsRepository
         $this->db->execute('UPDATE tiktok_anuncios SET imagen_url = :u WHERE id = :id', ['u' => $url, 'id' => $anuncioId]);
     }
 
+    /**
+     * Anuncios de la cuenta que ya tienen copia local de su vista previa.
+     *
+     * @return array<int, true> id interno => true
+     */
+    public function anunciosConImagenLocal(int $cuentaId): array
+    {
+        $rows = $this->db->select(
+            'SELECT a.id
+               FROM tiktok_anuncios a
+               JOIN tiktok_grupos_anuncios g ON g.id = a.grupo_id
+               JOIN tiktok_campanias c ON c.id = g.campania_id
+              WHERE c.cuenta_id = :cu AND a.imagen_local IS NOT NULL',
+            ['cu' => $cuentaId]
+        );
+
+        return array_fill_keys(array_map(static fn ($r) => (int) $r['id'], $rows), true);
+    }
+
     public function guardarImagenLocal(int $anuncioId, string $archivo): void
     {
         $this->db->execute('UPDATE tiktok_anuncios SET imagen_local = :a WHERE id = :id', ['a' => $archivo, 'id' => $anuncioId]);

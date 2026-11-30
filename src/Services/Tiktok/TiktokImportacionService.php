@@ -137,7 +137,7 @@ final class TiktokImportacionService
             $anuncios = [];
             foreach ($api->paginar('ad/get/', [
                 'advertiser_id' => $advertiserId,
-                'fields' => ['ad_id', 'adgroup_id', 'ad_name', 'ad_text', 'video_id', 'image_ids', 'landing_page_url', 'operation_status', 'secondary_status'],
+                'fields' => ['ad_id', 'adgroup_id', 'ad_name', 'ad_text', 'video_id', 'image_ids', 'tiktok_item_id', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'landing_page_url', 'operation_status', 'secondary_status'],
                 'filtering' => ['secondary_status' => 'AD_STATUS_ALL'],
             ]) as $a) {
                 $grupoId = $grupos[(string) ($a['adgroup_id'] ?? '')] ?? null;
@@ -159,11 +159,23 @@ final class TiktokImportacionService
                     'tiktok_ad_id' => (string) $a['ad_id'],
                     'video_id' => (string) ($a['video_id'] ?? ''),
                     'image_id' => (string) (((array) ($a['image_ids'] ?? []))[0] ?? ''),
+                    'nombre' => (string) ($a['ad_name'] ?? $a['ad_id']),
+                    // Spark Ads: publicación de TikTok que el anuncio promociona y la identidad que la publicó.
+                    'item_id' => (string) ($a['tiktok_item_id'] ?? ''),
+                    'identity_type' => (string) ($a['identity_type'] ?? ''),
+                    'identity_id' => (string) ($a['identity_id'] ?? ''),
+                    'bc_id' => (string) ($a['identity_authorized_bc_id'] ?? ''),
                 ];
             }
 
             try {
-                $this->guardarPortadas($api, $advertiserId, $anuncios);
+                $sinPortada = $this->guardarPortadas($api, $advertiserId, $cuentaId, $anuncios);
+                if ($sinPortada !== []) {
+                    $ejemplos = implode(', ', array_map(static fn (string $n) => '"' . mb_strimwidth($n, 0, 60, '…') . '"', array_slice($sinPortada, 0, 5)));
+                    $avisos[] = count($sinPortada) . ' anuncio(s) quedaron sin vista previa porque TikTok no da acceso a su video ni a sus imágenes '
+                        . '(suele pasar con creativos de otra cuenta o del Business Center): ' . $ejemplos . (count($sinPortada) > 5 ? ' y otros' : '')
+                        . '. Se muestran con un recuadro de video; las métricas se importaron igual.';
+                }
             } catch (TiktokApiException $e) {
                 // Sin portadas el reporte sigue siendo útil: se avisa y se sigue.
                 $avisos[] = 'No se pudieron descargar las portadas de los anuncios: ' . $e->getMessage();
@@ -252,29 +264,66 @@ final class TiktokImportacionService
     }
 
     /**
-     * Copia local de la portada (video) o la primera imagen de cada anuncio que
-     * todavía no la tiene. Las URLs de TikTok vencen.
+     * Copia local de una referencia visual de cada anuncio que todavía no la
+     * tiene (las URLs de TikTok vencen). Para los de video se prueba, en orden:
+     *  1. la portada del video (file/video/ad/info);
+     *  2. la imagen del anuncio (image_ids: en los de video es su portada);
+     *  3. en Spark Ads, la portada de la publicación de TikTok (identity/video/info).
+     * Cada paso saltea lo que TikTok no deja leer y el siguiente cubre el resto.
      *
-     * @param list<array{id:int, tiktok_ad_id:string, video_id:string, image_id:string}> $anuncios
+     * @param list<array{id:int, tiktok_ad_id:string, nombre:string, video_id:string, image_id:string, item_id:string, identity_type:string, identity_id:string, bc_id:string}> $anuncios
+     * @return list<string> Nombres de los anuncios con creativo que quedaron sin vista previa.
      */
-    private function guardarPortadas(TiktokApiClient $api, string $advertiserId, array $anuncios): void
+    private function guardarPortadas(TiktokApiClient $api, string $advertiserId, int $cuentaId, array $anuncios): array
     {
-        $videos = array_values(array_filter(array_column($anuncios, 'video_id')));
-        $imagenes = array_values(array_filter(array_column($anuncios, 'image_id')));
-        $portadas = $videos !== [] ? $api->portadasVideo($advertiserId, $videos) : [];
-        $urlsImagenes = $imagenes !== [] ? $api->urlsImagenes($advertiserId, $imagenes) : [];
+        $conImagen = $this->repo->anunciosConImagenLocal($cuentaId);
+        $pendientes = array_values(array_filter(
+            $anuncios,
+            static fn (array $a): bool => !isset($conImagen[$a['id']]) && ($a['video_id'] !== '' || $a['image_id'] !== '' || $a['item_id'] !== '')
+        ));
+        $urls = [];
 
-        foreach ($anuncios as $a) {
-            $url = $portadas[$a['video_id']] ?? $urlsImagenes[$a['image_id']] ?? null;
-            if ($url === null) {
-                continue;
-            }
-            $this->repo->upsertImagenUrl($a['id'], $url);
-            $archivo = $this->imagenes->guardar($url, 'tiktok:' . $a['tiktok_ad_id']);
-            if ($archivo !== null) {
-                $this->repo->guardarImagenLocal($a['id'], $archivo);
+        $videos = array_values(array_filter(array_column($pendientes, 'video_id')));
+        [$portadas] = $videos !== [] ? $api->portadasVideo($advertiserId, $videos) : [[]];
+        foreach ($pendientes as $a) {
+            if (isset($portadas[$a['video_id']])) {
+                $urls[$a['id']] = $portadas[$a['video_id']];
             }
         }
+
+        $faltan = array_filter($pendientes, static fn (array $a): bool => !isset($urls[$a['id']]) && $a['image_id'] !== '');
+        $imagenes = array_values(array_column($faltan, 'image_id'));
+        [$urlsImagenes] = $imagenes !== [] ? $api->urlsImagenes($advertiserId, $imagenes) : [[]];
+        foreach ($faltan as $a) {
+            if (isset($urlsImagenes[$a['image_id']])) {
+                $urls[$a['id']] = $urlsImagenes[$a['image_id']];
+            }
+        }
+
+        foreach ($pendientes as $a) {
+            if (!isset($urls[$a['id']]) && $a['item_id'] !== '') {
+                $portada = $api->portadaPublicacion($advertiserId, $a['item_id'], $a['identity_type'], $a['identity_id'], $a['bc_id']);
+                if ($portada !== null) {
+                    $urls[$a['id']] = $portada;
+                }
+            }
+        }
+
+        $sinPortada = [];
+        foreach ($pendientes as $a) {
+            $url = $urls[$a['id']] ?? null;
+            $archivo = $url !== null ? $this->imagenes->guardar($url, 'tiktok:' . $a['tiktok_ad_id']) : null;
+            if ($url !== null) {
+                $this->repo->upsertImagenUrl($a['id'], $url);
+            }
+            if ($archivo !== null) {
+                $this->repo->guardarImagenLocal($a['id'], $archivo);
+            } else {
+                $sinPortada[] = $a['nombre'];
+            }
+        }
+
+        return $sinPortada;
     }
 
     /** Estado efectivo: `secondary_status` es más preciso (incluye eliminados y rechazados). */

@@ -151,7 +151,10 @@ foreach ($anuncios as $a) {
                                     <img src="<?= $view->e($thumb) ?>" alt="<?= $view->e((string) $a['nombre']) ?>" loading="lazy" referrerpolicy="no-referrer">
                                     <span class="ad-card__type"><?= $a['video_id'] ? 'Video' : 'Imagen' ?></span>
                                 <?php else: ?>
-                                    <div class="ad-card__placeholder">Sin preview</div>
+                                    <div class="ad-card__placeholder" role="img" aria-label="<?= $a['video_id'] ? 'Anuncio de video sin vista previa' : 'Anuncio sin vista previa' ?>">
+                                        <span style="text-align:center"><?= $view->icono('tiktok', 40) ?><br><?= $a['video_id'] ? 'Video · TikTok no da acceso a la vista previa' : 'Sin vista previa' ?></span>
+                                    </div>
+                                    <?php if ($a['video_id']): ?><span class="ad-card__type">Video</span><?php endif; ?>
                                 <?php endif; ?>
                             </div>
                             <div class="ad-card__content">
