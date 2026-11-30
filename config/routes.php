@@ -26,6 +26,7 @@ use MisterCo\Reports\Controllers\ComparativoController;
 use MisterCo\Reports\Controllers\HomeController;
 use MisterCo\Reports\Controllers\MediaController;
 use MisterCo\Reports\Controllers\PasswordResetController;
+use MisterCo\Reports\Controllers\ReporteCombinadoController;
 use MisterCo\Reports\Controllers\ReporteFuenteController;
 use MisterCo\Reports\Core\Router;
 use MisterCo\Reports\Middleware\AdminMiddleware;
@@ -136,6 +137,10 @@ return function (Router $router): void {
     $router->get('/admin/clientes/{id}/tiktok-ads/reporte', [ReporteFuenteController::class, 'tiktokPrevia'], $admin);
     $router->post('/admin/clientes/{id}/tiktok-ads/reporte.pdf', [ReporteFuenteController::class, 'tiktokPdf'], $adminCsrf);
 
+    // Reporte combinado: campañas de varias fuentes elegidas por el cliente (mismo controlador que el cliente)
+    $router->get('/admin/clientes/{id}/armar-reporte', [ReporteCombinadoController::class, 'mostrar'], $admin);
+    $router->post('/admin/clientes/{id}/armar-reporte/reporte.pdf', [ReporteCombinadoController::class, 'pdf'], $adminCsrf);
+
     // Comparativo de campañas del cliente (mismo controlador que el cliente)
     $router->get('/admin/clientes/{id}/comparar', [ComparativoController::class, 'mostrar'], $admin);
     $router->post('/admin/clientes/{id}/comparar/reporte.pdf', [ComparativoController::class, 'pdf'], $adminCsrf);
@@ -183,6 +188,9 @@ return function (Router $router): void {
     $router->get('/cliente/reporte/previa', [ClienteReporteController::class, 'previa'], $cliente);
     $router->post('/cliente/reporte.pdf', [ClienteReporteController::class, 'descargar'], $clienteCsrf);
     $router->post('/cliente/campanias/{id}/reporte.pdf', [ClienteReporteController::class, 'descargarCampania'], $clienteCsrf);
+
+    $router->get('/cliente/armar-reporte', [ReporteCombinadoController::class, 'mostrar'], $cliente);
+    $router->post('/cliente/armar-reporte/reporte.pdf', [ReporteCombinadoController::class, 'pdf'], $clienteCsrf);
 
     $router->get('/cliente/comparar', [ComparativoController::class, 'mostrar'], $cliente);
     $router->post('/cliente/comparar/reporte.pdf', [ComparativoController::class, 'pdf'], $clienteCsrf);

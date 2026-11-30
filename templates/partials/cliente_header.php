@@ -9,7 +9,7 @@
  * @var \MisterCo\Reports\Domain\Usuario $usuario
  * @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool, tiktok: bool}|null $fuentes_cliente Compartido por ClienteMiddleware.
  * @var list<array<string,mixed>>|null $campanias_menu Compartido por ClienteMiddleware.
- * @var string|null $seccion meta | comparar | preferencias | google_ads | analytics | redes | tiktok | perfil
+ * @var string|null $seccion meta | comparar | preferencias | google_ads | analytics | redes | tiktok | armar_reporte | perfil
  * @var int|null $campania_activa
  */
 
@@ -38,6 +38,11 @@ $actual = static fn (bool $si): string => $si ? ' aria-current="page"' : '';
             <?= $view->icono($icono, 22) ?><span><?= $view->e($texto) ?></span>
         </a>
     <?php endforeach; ?>
+    <?php if (in_array(true, $fuentes, true)): ?>
+        <a class="rail__item" href="<?= $view->url('/cliente/armar-reporte') ?>"<?= $actual($seccion === 'armar_reporte') ?>>
+            <?= $view->icono('pdf', 22) ?><span>Armar reporte</span>
+        </a>
+    <?php endif; ?>
 </nav>
 
 <?php if ($enMeta && $fuentes['meta']): ?>

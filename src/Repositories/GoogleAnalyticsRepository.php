@@ -156,64 +156,91 @@ final class GoogleAnalyticsRepository
     }
 
     /** @return array<string, mixed> */
-    public function totales(int $clienteId, string $desde, string $hasta): array
+    public function totales(int $clienteId, string $desde, string $hasta, ?array $soloPropiedades = null): array
     {
+        [$filtro, $filtroParams] = self::filtroPropiedades($soloPropiedades);
         $row = $this->db->selectOne(
             'SELECT ' . self::SUMAS . '
                FROM ga4_metricas_diarias m
                JOIN permisos_cliente_ga4_propiedad p ON p.propiedad_id = m.propiedad_id
-              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h',
-            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta]
+              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h' . $filtro,
+            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta] + $filtroParams
         ) ?? [];
 
         return self::conDerivadas($row);
     }
 
     /** @return list<array<string, mixed>> */
-    public function porPropiedad(int $clienteId, string $desde, string $hasta): array
+    public function porPropiedad(int $clienteId, string $desde, string $hasta, ?array $soloPropiedades = null): array
     {
+        [$filtro, $filtroParams] = self::filtroPropiedades($soloPropiedades);
         $rows = $this->db->select(
             'SELECT gp.id AS propiedad_id, gp.nombre AS propiedad, ' . self::SUMAS . '
                FROM ga4_metricas_diarias m
                JOIN permisos_cliente_ga4_propiedad p ON p.propiedad_id = m.propiedad_id
                JOIN ga4_propiedades gp ON gp.id = m.propiedad_id
-              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h
+              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h' . $filtro . '
            GROUP BY gp.id, gp.nombre
            ORDER BY sesiones DESC',
-            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta]
+            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta] + $filtroParams
         );
 
         return array_map(self::conDerivadas(...), $rows);
     }
 
     /** @return list<array<string, mixed>> Sesiones, usuarios, eventos clave e ingresos por canal. */
-    public function porCanal(int $clienteId, string $desde, string $hasta): array
+    public function porCanal(int $clienteId, string $desde, string $hasta, ?array $soloPropiedades = null): array
     {
+        [$filtro, $filtroParams] = self::filtroPropiedades($soloPropiedades);
         return $this->db->select(
             'SELECT m.canal, SUM(m.sesiones) AS sesiones, SUM(m.usuarios) AS usuarios,
                     SUM(m.eventos_clave) AS eventos_clave, SUM(m.ingresos) AS ingresos
                FROM ga4_metricas_canal m
                JOIN permisos_cliente_ga4_propiedad p ON p.propiedad_id = m.propiedad_id
-              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h
+              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h' . $filtro . '
            GROUP BY m.canal
            ORDER BY sesiones DESC',
-            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta]
+            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta] + $filtroParams
         );
     }
 
     /** @return list<array<string, mixed>> */
-    public function evolucionDiaria(int $clienteId, string $desde, string $hasta): array
+    public function evolucionDiaria(int $clienteId, string $desde, string $hasta, ?array $soloPropiedades = null): array
     {
+        [$filtro, $filtroParams] = self::filtroPropiedades($soloPropiedades);
         return $this->db->select(
             'SELECT m.fecha, SUM(m.sesiones) AS sesiones, SUM(m.usuarios) AS usuarios,
                     SUM(m.vistas) AS vistas, SUM(m.eventos_clave) AS eventos_clave
                FROM ga4_metricas_diarias m
                JOIN permisos_cliente_ga4_propiedad p ON p.propiedad_id = m.propiedad_id
-              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h
+              WHERE p.cliente_id = :c AND m.fecha BETWEEN :d AND :h' . $filtro . '
            GROUP BY m.fecha
            ORDER BY m.fecha',
-            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta]
+            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta] + $filtroParams
         );
+    }
+
+    /**
+     * Fragmento " AND m.propiedad_id IN (...)" para limitar a las propiedades
+     * elegidas (reporte combinado). Va además del JOIN con los permisos.
+     *
+     * @param list<int>|null $ids null = todas las asignadas.
+     * @return array{0: string, 1: array<string, int>}
+     */
+    private static function filtroPropiedades(?array $ids): array
+    {
+        if ($ids === null) {
+            return ['', []];
+        }
+        if ($ids === []) {
+            return [' AND 1 = 0', []];
+        }
+        $params = [];
+        foreach (array_values($ids) as $i => $id) {
+            $params['prop' . $i] = (int) $id;
+        }
+
+        return [' AND m.propiedad_id IN (:' . implode(', :', array_keys($params)) . ')', $params];
     }
 
     /**

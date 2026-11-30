@@ -39,6 +39,7 @@ use MisterCo\Reports\Services\RedesReporteService;
 use MisterCo\Reports\Services\PasswordPolicyService;
 use MisterCo\Reports\Services\PasswordResetService;
 use MisterCo\Reports\Services\PermisosService;
+use MisterCo\Reports\Services\ReporteCombinadoService;
 use MisterCo\Reports\Services\ReportePdfService;
 use MisterCo\Reports\Services\Tiktok\TiktokImportacionService;
 use MisterCo\Reports\Services\Tiktok\TiktokOAuthService;
@@ -190,6 +191,12 @@ final class Application
             $c->get(EntidadesMetaRepository::class),
             $c->get(GoogleAdsRepository::class),
             $c->get(TiktokAdsRepository::class),
+        ));
+        $container->bind(ReporteCombinadoService::class, fn (Container $c) => new ReporteCombinadoService(
+            $c->get(DashboardService::class),
+            $c->get(GoogleAdsRepository::class),
+            $c->get(TiktokReporteService::class),
+            $c->get(GoogleAnalyticsRepository::class),
         ));
         $container->bind(DashboardPreferenciasService::class, fn (Container $c) => new DashboardPreferenciasService($c->get(Database::class)));
         $container->bind(AnalisisCampaniaService::class, fn () => new AnalisisCampaniaService());

@@ -54,6 +54,7 @@ $instagramSet = array_flip($redes_instagram_asignadas);
             <?php if ($redes_paginas_asignadas !== [] || $redes_instagram_asignadas !== []): ?>
                 <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/redes') ?>" class="btn btn--secondary">Facebook e Instagram</a>
             <?php endif; ?>
+            <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/armar-reporte') ?>" class="btn btn--secondary"><?= $view->icono('pdf', 16) ?> Armar reporte</a>
             <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/permisos') ?>" class="btn btn--link">
                 Permisos avanzados →
             </a>

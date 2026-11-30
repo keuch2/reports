@@ -1,0 +1,298 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MisterCo\Reports\Services;
+
+use MisterCo\Reports\Core\Request;
+use MisterCo\Reports\Domain\EtiquetasTiktok;
+use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Repositories\GoogleAdsRepository;
+use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
+
+/**
+ * Reporte combinado: campañas de Meta Ads, Google Ads y TikTok Ads y
+ * propiedades de Google Analytics elegidas por el cliente, en un mismo rango.
+ *
+ * Cada sección sale de las MISMAS consultas que el dashboard de su fuente
+ * (DashboardService, GoogleAdsRepository, TiktokReporteService,
+ * GoogleAnalyticsRepository), así los números coinciden con lo que el cliente
+ * ve por separado. Solo se aceptan ids asignados al cliente.
+ */
+final class ReporteCombinadoService
+{
+    /** Fuentes del reporte, en el orden en que se muestran. */
+    public const FUENTES = [
+        'meta' => 'Meta Ads',
+        'google_ads' => 'Google Ads',
+        'tiktok' => 'TikTok Ads',
+        'analytics' => 'Google Analytics',
+    ];
+
+    /** Fuentes publicitarias (tienen inversión y se suman en el resumen). */
+    public const PUBLICITARIAS = ['meta', 'google_ads', 'tiktok'];
+
+    private const RESULTADOS_META = [
+        'conversaciones' => 'conversaciones de WhatsApp',
+        'leads' => 'clientes potenciales',
+        'interacciones' => 'interacciones',
+        'visitas' => 'visitas a destino',
+    ];
+
+    public function __construct(
+        private readonly DashboardService $meta,
+        private readonly GoogleAdsRepository $googleAds,
+        private readonly TiktokReporteService $tiktok,
+        private readonly GoogleAnalyticsRepository $analytics,
+    ) {
+    }
+
+    /**
+     * Lo que el cliente puede elegir, por fuente (solo lo asignado).
+     *
+     * @return array<string, list<array{id:int, nombre:string, detalle:string}>>
+     */
+    public function opciones(int $clienteId): array
+    {
+        $fila = static fn (int $id, string $nombre, string $detalle): array => ['id' => $id, 'nombre' => $nombre, 'detalle' => $detalle];
+
+        return [
+            'meta' => array_map(static fn ($c) => $fila((int) $c['id'], (string) $c['campania'], (string) $c['cuenta_nombre']),
+                $this->meta->campaniasDelCliente($clienteId)),
+            'google_ads' => array_map(static fn ($c) => $fila((int) $c['id'], (string) $c['campania'], (string) $c['cuenta_nombre']),
+                $this->googleAds->campaniasDelCliente($clienteId)),
+            'tiktok' => array_map(static fn ($c) => $fila((int) $c['id'], (string) $c['campania'], (string) $c['cuenta_nombre']),
+                $this->tiktok->campanias($clienteId)),
+            'analytics' => array_map(static fn ($p) => $fila((int) $p['id'], (string) $p['nombre'], (string) ($p['cuenta_nombre'] ?? '')),
+                $this->analytics->propiedadesDelCliente($clienteId)),
+        ];
+    }
+
+    /**
+     * Ids elegidos por fuente (`meta=1,2` o `meta[]=1`), validados contra las
+     * opciones. Las fuentes sin elegidos no aparecen.
+     *
+     * @param array<string, list<array{id:int}>> $opciones
+     * @return array<string, list<int>>
+     */
+    public static function seleccion(Request $request, array $opciones): array
+    {
+        $seleccion = [];
+        foreach (array_keys(self::FUENTES) as $fuente) {
+            $valor = $request->input($fuente, '');
+            $crudos = is_array($valor) ? $valor : explode(',', (string) $valor);
+            $pedidos = array_map('intval', array_filter(array_map(static fn ($v) => trim((string) $v), $crudos), 'ctype_digit'));
+            $validos = array_values(array_intersect(array_column($opciones[$fuente] ?? [], 'id'), $pedidos));
+            if ($validos !== []) {
+                $seleccion[$fuente] = $validos;
+            }
+        }
+
+        return $seleccion;
+    }
+
+    /**
+     * Parámetros que reproducen la selección en una URL o formulario.
+     *
+     * @param array<string, list<int>> $seleccion
+     * @return array<string, string>
+     */
+    public static function parametros(array $seleccion): array
+    {
+        return array_map(static fn (array $ids): string => implode(',', $ids), $seleccion);
+    }
+
+    /**
+     * Meses con datos en alguna fuente del cliente (para los accesos rápidos).
+     *
+     * @return list<string>
+     */
+    public function meses(int $clienteId): array
+    {
+        $meses = array_unique(array_merge(
+            $this->meta->mesesConDatosDelCliente($clienteId),
+            $this->googleAds->mesesConDatos($clienteId),
+            $this->tiktok->meses($clienteId),
+            $this->analytics->mesesConDatos($clienteId),
+        ));
+        rsort($meses);
+
+        return array_values($meses);
+    }
+
+    /**
+     * @param array<string, list<int>> $seleccion
+     * @return array<string, mixed>
+     */
+    public function datos(int $clienteId, PeriodoReporte $periodo, array $seleccion): array
+    {
+        [$desde, $hasta] = [$periodo->desde, $periodo->hasta];
+        $secciones = [];
+
+        if (isset($seleccion['meta'])) {
+            $ids = $seleccion['meta'];
+            $campanias = $this->meta->porCampania($clienteId, $desde, $hasta, $ids);
+            foreach ($campanias as $i => $c) {
+                $campanias[$i]['resultados'] = $this->resultadosMeta($c);
+            }
+            $totales = $this->meta->totalesGlobales($clienteId, $desde, $hasta, $ids);
+            $secciones['meta'] = [
+                'moneda' => (string) ($campanias[0]['moneda'] ?? ''),
+                'totales' => ['gasto' => (float) $totales['gasto'], 'impresiones' => (int) $totales['impresiones'],
+                    'clicks' => (int) $totales['clicks_totales'], 'alcance' => (int) $totales['alcance']],
+                'resultados' => array_map(
+                    fn ($r) => ['cantidad' => (float) $r['cantidad'], 'etiqueta' => self::RESULTADOS_META[$r['tipo']] ?? $r['tipo'], 'costo' => $r['costo']],
+                    $this->meta->resultadosPorTipoGlobal($clienteId, $desde, $hasta, $ids)
+                ),
+                'campanias' => $campanias,
+                'evolucion' => $this->meta->evolucionDiaria($clienteId, $desde, $hasta, $ids),
+            ];
+        }
+
+        if (isset($seleccion['google_ads'])) {
+            $ids = $seleccion['google_ads'];
+            $totales = $this->googleAds->totales($clienteId, $desde, $hasta, $ids);
+            $campanias = $this->googleAds->porCampania($clienteId, $desde, $hasta, $ids);
+            $secciones['google_ads'] = [
+                'moneda' => (string) ($campanias[0]['moneda'] ?? $this->monedaGoogle($clienteId)),
+                'totales' => $totales,
+                'resultados' => $totales['conversiones'] > 0
+                    ? [['cantidad' => (float) $totales['conversiones'], 'etiqueta' => 'conversiones', 'costo' => $totales['costo_por_conversion']]]
+                    : [],
+                'campanias' => array_map(static fn ($c) => $c + ['resultados' => $c['conversiones'] > 0
+                    ? [['cantidad' => (float) $c['conversiones'], 'etiqueta' => 'conversiones']] : []], $campanias),
+                'evolucion' => $this->googleAds->evolucionDiaria($clienteId, $desde, $hasta, $ids),
+            ];
+        }
+
+        if (isset($seleccion['tiktok'])) {
+            $d = $this->tiktok->datos($clienteId, $periodo, $seleccion['tiktok']);
+            $secciones['tiktok'] = [
+                'moneda' => (string) $d['moneda'],
+                'totales' => $d['totales'],
+                'resultados' => array_values(array_map(
+                    static fn ($r) => ['cantidad' => (float) $r['cantidad'], 'etiqueta' => mb_strtolower($r['plural']), 'costo' => $r['costo']],
+                    $d['resultados']
+                )),
+                'campanias' => array_map(static fn ($c) => $c + ['resultados' => $c['resultado']['cantidad'] > 0
+                    ? [['cantidad' => (float) $c['resultado']['cantidad'], 'etiqueta' => mb_strtolower($c['resultado']['plural'])]] : []]
+                    + ['objetivo_texto' => EtiquetasTiktok::objetivo($c['objetivo'])], $d['campanias']),
+                'evolucion' => $d['evolucion'],
+                'anuncios_destacados' => $d['anuncios_destacados'],
+            ];
+        }
+
+        if (isset($seleccion['analytics'])) {
+            $ids = $seleccion['analytics'];
+            $secciones['analytics'] = [
+                'totales' => $this->analytics->totales($clienteId, $desde, $hasta, $ids),
+                'propiedades' => $this->analytics->porPropiedad($clienteId, $desde, $hasta, $ids),
+                'canales' => $this->analytics->porCanal($clienteId, $desde, $hasta, $ids),
+                'evolucion' => $this->analytics->evolucionDiaria($clienteId, $desde, $hasta, $ids),
+            ];
+        }
+
+        return [
+            'secciones' => $secciones,
+            'resumen' => $this->resumen($secciones),
+            'evolucion_inversion' => $this->evolucionInversion($secciones),
+            'cantidad_elegida' => array_sum(array_map('count', $seleccion)),
+        ];
+    }
+
+    /**
+     * Comparación por plataforma y total. El total solo se suma si todas las
+     * plataformas usan la misma moneda.
+     *
+     * @param array<string, array<string, mixed>> $secciones
+     * @return array{plataformas: list<array<string, mixed>>, total: ?array<string, mixed>, moneda: string}
+     */
+    private function resumen(array $secciones): array
+    {
+        $plataformas = [];
+        foreach (self::PUBLICITARIAS as $fuente) {
+            if (!isset($secciones[$fuente])) {
+                continue;
+            }
+            $s = $secciones[$fuente];
+            $gasto = (float) $s['totales']['gasto'];
+            $impresiones = (int) $s['totales']['impresiones'];
+            $clicks = (int) $s['totales']['clicks'];
+            $plataformas[] = [
+                'fuente' => $fuente,
+                'nombre' => self::FUENTES[$fuente],
+                'moneda' => $s['moneda'],
+                'campanias' => count($s['campanias']),
+                'gasto' => $gasto,
+                'impresiones' => $impresiones,
+                'clicks' => $clicks,
+                'ctr' => $impresiones > 0 ? $clicks / $impresiones * 100 : null,
+                'cpc' => $clicks > 0 ? $gasto / $clicks : null,
+                'cpm' => $impresiones > 0 ? $gasto / $impresiones * 1000 : null,
+                'resultados' => $s['resultados'],
+            ];
+        }
+
+        $monedas = array_unique(array_filter(array_column($plataformas, 'moneda')));
+        $total = null;
+        if ($plataformas !== [] && count($monedas) <= 1) {
+            $gasto = array_sum(array_column($plataformas, 'gasto'));
+            $impresiones = array_sum(array_column($plataformas, 'impresiones'));
+            $clicks = array_sum(array_column($plataformas, 'clicks'));
+            $total = [
+                'gasto' => $gasto,
+                'impresiones' => $impresiones,
+                'clicks' => $clicks,
+                'ctr' => $impresiones > 0 ? $clicks / $impresiones * 100 : null,
+                'cpc' => $clicks > 0 ? $gasto / $clicks : null,
+                'cpm' => $impresiones > 0 ? $gasto / $impresiones * 1000 : null,
+            ];
+        }
+
+        return ['plataformas' => $plataformas, 'total' => $total, 'moneda' => (string) (reset($monedas) ?: '')];
+    }
+
+    /**
+     * Inversión diaria por plataforma, una fila por fecha (para el gráfico).
+     *
+     * @param array<string, array<string, mixed>> $secciones
+     * @return list<array<string, mixed>>
+     */
+    private function evolucionInversion(array $secciones): array
+    {
+        $porFecha = [];
+        foreach (self::PUBLICITARIAS as $fuente) {
+            foreach ($secciones[$fuente]['evolucion'] ?? [] as $e) {
+                $fecha = (string) $e['fecha'];
+                $porFecha[$fecha] ??= ['fecha' => $fecha] + array_fill_keys(self::PUBLICITARIAS, 0.0);
+                $porFecha[$fecha][$fuente] += (float) $e['gasto'];
+            }
+        }
+        ksort($porFecha);
+
+        return array_values($porFecha);
+    }
+
+    /**
+     * Resultados de una campaña de Meta por tipo, solo los que tienen volumen.
+     *
+     * @param array<string, mixed> $c
+     * @return list<array{cantidad: float, etiqueta: string}>
+     */
+    private function resultadosMeta(array $c): array
+    {
+        $resultados = [];
+        foreach (self::RESULTADOS_META as $tipo => $etiqueta) {
+            if ((float) ($c[$tipo] ?? 0) > 0) {
+                $resultados[] = ['cantidad' => (float) $c[$tipo], 'etiqueta' => $etiqueta];
+            }
+        }
+
+        return $resultados;
+    }
+
+    private function monedaGoogle(int $clienteId): string
+    {
+        return (string) ($this->googleAds->campaniasDelCliente($clienteId)[0]['moneda'] ?? '');
+    }
+}

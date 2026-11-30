@@ -274,6 +274,26 @@ final class ReportePdfService
     }
 
     /**
+     * PDF del reporte combinado (ver ReporteCombinadoService::datos): las
+     * campañas y propiedades que el cliente eligió, de varias fuentes.
+     *
+     * @param array<string, mixed> $datos
+     * @return array{ruta:string, nombre:string, tamanio:int}
+     */
+    public function generarCombinado(
+        int $clienteId,
+        array $datos,
+        string $desde,
+        string $hasta,
+        int $generadoPorUsuarioId,
+        ?string $comentarios = null,
+        bool $marcaDeAgua = false,
+    ): array {
+        return $this->generarConPlantilla('pdf/reporte_combinado', 'combinado', $datos,
+            $clienteId, $desde, $hasta, $generadoPorUsuarioId, $comentarios, $marcaDeAgua);
+    }
+
+    /**
      * PDF del reporte comparativo (ver ComparativoService::comparar). El período
      * registrado en el histórico abarca ambos rangos.
      *
