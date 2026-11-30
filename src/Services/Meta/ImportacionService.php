@@ -8,6 +8,7 @@ use MisterCo\Reports\Repositories\CuentaPublicitariaRepository;
 use MisterCo\Reports\Repositories\EntidadesMetaRepository;
 use MisterCo\Reports\Repositories\ImportacionRepository;
 use MisterCo\Reports\Repositories\MetricaSnapshotRepository;
+use MisterCo\Reports\Services\ImagenesLocales;
 use RuntimeException;
 use Throwable;
 
@@ -128,7 +129,71 @@ final class ImportacionService
         private readonly EntidadesMetaRepository $entidadesRepo,
         private readonly MetricaSnapshotRepository $snapshotsRepo,
         private readonly ImportacionRepository $importacionRepo,
+        private readonly ImagenesLocales $imagenes,
     ) {
+    }
+
+    /**
+     * Copia local de las imágenes de anuncios que todavía no la tienen. Si las URLs
+     * guardadas ya vencieron, vuelve a pedir el creative a Meta (y la imagen HD por
+     * image_hash, o el post si el creative no trae imagen).
+     *
+     * @return array{recuperadas:int, fallidas:int}
+     */
+    public function recuperarImagenesAnuncios(): array
+    {
+        $cliente = $this->tokenService->cliente();
+        $recuperadas = 0;
+        $fallidas = 0;
+        foreach ($this->entidadesRepo->anunciosSinImagenLocal() as $a) {
+            $clave = $this->claveImagenAnuncio((string) $a['meta_ad_id'], $a['creative_id'] !== null ? (string) $a['creative_id'] : null);
+            $archivo = $this->imagenes->guardar($a['image_url'] !== null ? (string) $a['image_url'] : null, $clave)
+                ?? $this->imagenes->guardar($a['thumbnail_url'] !== null ? (string) $a['thumbnail_url'] : null, $clave);
+
+            if ($archivo === null && !empty($a['creative_id'])) {
+                try {
+                    $creative = $cliente->get((string) $a['creative_id'], [
+                        'fields' => self::CREATIVE_FIELDS,
+                        'thumbnail_width' => self::THUMBNAIL_LADO,
+                        'thumbnail_height' => self::THUMBNAIL_LADO,
+                    ]);
+                    $datos = $this->extraerCreative($creative, '');
+                    if (!empty($datos['image_hash'])) {
+                        $resp = $cliente->get('act_' . $a['meta_account_id'] . '/adimages', [
+                            'fields' => ['url'],
+                            'hashes' => json_encode([(string) $datos['image_hash']]),
+                        ]);
+                        $datos['image_url'] = $resp['data'][0]['url'] ?? $datos['image_url'];
+                    }
+                    if (empty($datos['image_url']) && empty($datos['thumbnail_url']) && !empty($creative['effective_object_story_id'])) {
+                        $post = $cliente->get((string) $creative['effective_object_story_id'], ['fields' => ['full_picture', 'picture']]);
+                        $datos = $this->complementarConPost($datos, $post);
+                    }
+                    $this->entidadesRepo->actualizarImagenesRemotasAnuncio((int) $a['id'], $datos['image_url'], $datos['thumbnail_url']);
+                    $archivo = $this->imagenes->guardar($datos['image_url'], $clave)
+                        ?? $this->imagenes->guardar($datos['thumbnail_url'], $clave);
+                } catch (MetaRateLimitException $e) {
+                    throw $e;
+                } catch (\Throwable) {
+                    // Creative borrado o sin permisos: queda con la URL remota.
+                }
+            }
+
+            if ($archivo !== null) {
+                $this->entidadesRepo->asignarImagenLocalAnuncio((int) $a['id'], $archivo);
+                $recuperadas++;
+            } else {
+                $fallidas++;
+            }
+        }
+
+        return ['recuperadas' => $recuperadas, 'fallidas' => $fallidas];
+    }
+
+    /** La clave incluye el creative: si el anuncio cambia de creative, se descarga la imagen nueva. */
+    private function claveImagenAnuncio(string $metaAdId, ?string $creativeId): string
+    {
+        return 'anuncio:' . $metaAdId . ':' . ($creativeId ?? '');
     }
 
     /**
@@ -335,7 +400,7 @@ final class ImportacionService
                     }
                 }
 
-                $this->entidadesRepo->upsertAnuncio(
+                $anuncioId = $this->entidadesRepo->upsertAnuncio(
                     metaAdId: (string) $ad['id'],
                     conjuntoAnunciosId: $adsetIdInterno,
                     nombre: (string) ($ad['name'] ?? 'Sin nombre'),
@@ -350,6 +415,12 @@ final class ImportacionService
                     callToAction: $datosCreative['call_to_action'],
                     permalinkUrl: $datosCreative['permalink_url'],
                 );
+                $clave = $this->claveImagenAnuncio((string) $ad['id'], $datosCreative['creative_id']);
+                $archivo = $this->imagenes->guardar($datosCreative['image_url'], $clave)
+                    ?? $this->imagenes->guardar($datosCreative['thumbnail_url'], $clave);
+                if ($archivo !== null && $anuncioId > 0) {
+                    $this->entidadesRepo->asignarImagenLocalAnuncio($anuncioId, $archivo);
+                }
                 $anuncios++;
             }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MisterCo\Reports\Core;
 
+use MisterCo\Reports\Services\ImagenesLocales;
 use RuntimeException;
 
 /**
@@ -18,7 +19,34 @@ final class View
         private readonly string $templatesPath,
         private readonly Session $session,
         private readonly string $pathPrefix = '',
+        private readonly ?ImagenesLocales $imagenes = null,
     ) {
+    }
+
+    /**
+     * URL para mostrar una imagen de Meta: la copia local si existe (las URLs de
+     * Meta vencen), si no la URL remota original. '' si no hay ninguna.
+     */
+    public function urlImagen(?string $local, ?string $remota): string
+    {
+        if ($this->imagenes?->ruta($local) !== null) {
+            return $this->url('/media/' . $local);
+        }
+        // Las URLs firmadas de Meta traen el vencimiento en `oe` (timestamp en hex):
+        // una vencida solo mostraría una imagen rota.
+        $query = [];
+        parse_str((string) parse_url((string) $remota, PHP_URL_QUERY), $query);
+        if (isset($query['oe']) && is_string($query['oe']) && ctype_xdigit($query['oe']) && hexdec($query['oe']) < time()) {
+            return '';
+        }
+
+        return (string) $remota;
+    }
+
+    /** Ruta en disco de la copia local (para mPDF, que no tiene la sesión del usuario). */
+    public function archivoImagen(?string $local): ?string
+    {
+        return $this->imagenes?->ruta($local);
     }
 
     /**

@@ -40,7 +40,9 @@ $leadsEsRelevante = ObjetivoCampania::metricaEsRelevante($objEfectivo, 'leads');
 $mostrarConversaciones = $convEsRelevante && !$esMensajes && !$esLeads && !$esEngagement && !($ocultarConversaciones ?? false);
 $mostrarLeads = $leadsEsRelevante && !$esLeads && !$esMensajes && !$esEngagement && !($ocultarLeads ?? false);
 
-$thumb = (string) ($a['image_url'] ?? $a['thumbnail_url'] ?? '');
+// Copia local primero: las URLs de Meta vencen ("URL signature expired").
+$thumb = $view->urlImagen($a['imagen_local'] ?? null, $a['image_url'] ?? $a['thumbnail_url'] ?? null);
+$thumbArchivo = $view->archivoImagen($a['imagen_local'] ?? null);
 $cuerpo = (string) ($a['cuerpo'] ?? '');
 $titulo = (string) ($a['titulo'] ?? '');
 $linkUrl = (string) ($a['link_url'] ?? '');

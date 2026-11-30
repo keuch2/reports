@@ -23,7 +23,7 @@ if (mb_strlen($copyPdf) > 320) {
         <td class="ad-card__media">
             <?php if ($thumb !== ''): ?>
                 <div class="ad-card__type"><?= $view->e(mb_strtoupper($tipoLabel)) ?></div>
-                <img src="<?= $view->e($thumb) ?>" alt="" style="max-width:72mm; max-height:90mm">
+                <img src="<?= $view->e($thumbArchivo ?? $thumb) ?>" alt="" style="max-width:72mm; max-height:90mm">
             <?php else: ?>
                 <div class="muted">Sin preview</div>
             <?php endif; ?>

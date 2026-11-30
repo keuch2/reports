@@ -23,6 +23,7 @@ use MisterCo\Reports\Controllers\Cliente\PreferenciasController as ClientePrefer
 use MisterCo\Reports\Controllers\Cliente\ReporteController as ClienteReporteController;
 use MisterCo\Reports\Controllers\ComparativoController;
 use MisterCo\Reports\Controllers\HomeController;
+use MisterCo\Reports\Controllers\MediaController;
 use MisterCo\Reports\Controllers\PasswordResetController;
 use MisterCo\Reports\Controllers\ReporteFuenteController;
 use MisterCo\Reports\Core\Router;
@@ -49,6 +50,9 @@ return function (Router $router): void {
     $router->post('/2fa', [AuthController::class, 'procesar2fa'], [CsrfMiddleware::class]);
 
     // Mi perfil (cualquier rol logueado)
+    // Copias locales de imágenes de Meta (cualquier rol logueado).
+    $router->get('/media/{archivo}', [MediaController::class, 'mostrar'], [AuthMiddleware::class]);
+
     $router->get('/mi-perfil', [PerfilController::class, 'mostrar'], [AuthMiddleware::class]);
     $router->post('/mi-perfil', [PerfilController::class, 'actualizarPerfil'], [AuthMiddleware::class, CsrfMiddleware::class]);
     $router->post('/mi-perfil/password', [PerfilController::class, 'cambiarPassword'], [AuthMiddleware::class, CsrfMiddleware::class]);

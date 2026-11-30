@@ -28,6 +28,7 @@ use MisterCo\Reports\Services\Google\GoogleImportacionService;
 use MisterCo\Reports\Services\Google\GoogleOAuthService;
 use MisterCo\Reports\Services\Google\GoogleTokenService;
 use MisterCo\Reports\Services\GoogleReporteService;
+use MisterCo\Reports\Services\ImagenesLocales;
 use MisterCo\Reports\Services\Meta\ImportacionService;
 use MisterCo\Reports\Services\Meta\MetaOAuthService;
 use MisterCo\Reports\Services\Meta\MetaTokenService;
@@ -74,10 +75,12 @@ final class Application
         $pathPrefix = (string) ($appConfig['path_prefix'] ?? '');
         Response::setPathPrefix($pathPrefix);
         $container->instance('app.path_prefix', (object) ['value' => $pathPrefix]);
+        $container->bind(ImagenesLocales::class, fn () => new ImagenesLocales($basePath . '/storage/media'));
         $container->bind(View::class, fn (Container $c) => new View(
             $basePath . '/templates',
             $c->get(Session::class),
             $pathPrefix,
+            $c->get(ImagenesLocales::class),
         ));
         $container->bind(AuditService::class, fn (Container $c) => new AuditService($c->get(Database::class)));
         $container->bind(AuthService::class, fn (Container $c) => new AuthService(
@@ -135,6 +138,7 @@ final class Application
             $c->get(EntidadesMetaRepository::class),
             $c->get(MetricaSnapshotRepository::class),
             $c->get(ImportacionRepository::class),
+            $c->get(ImagenesLocales::class),
         ));
         $container->bind(GoogleImportacionService::class, fn (Container $c) => new GoogleImportacionService(
             $c->get(GoogleTokenService::class),
@@ -145,6 +149,7 @@ final class Application
         $container->bind(RedesSocialesService::class, fn (Container $c) => new RedesSocialesService(
             $c->get(MetaTokenService::class),
             $c->get(RedesSocialesRepository::class),
+            $c->get(ImagenesLocales::class),
         ));
         $container->bind(RedesReporteService::class, fn (Container $c) => new RedesReporteService($c->get(RedesSocialesRepository::class)));
         $container->bind(GoogleReporteService::class, fn (Container $c) => new GoogleReporteService(

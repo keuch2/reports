@@ -258,11 +258,43 @@ final class EntidadesMetaRepository
         return $row !== null ? (string) $row['optimization_goal'] : null;
     }
 
+    public function asignarImagenLocalAnuncio(int $anuncioId, string $archivo): void
+    {
+        $this->db->execute('UPDATE anuncios SET imagen_local = :a WHERE id = :id', ['a' => $archivo, 'id' => $anuncioId]);
+    }
+
+    /**
+     * Anuncios sin copia local de su imagen, con lo necesario para volver a pedirla a Meta.
+     *
+     * @return list<array{id:int, meta_ad_id:string, creative_id:?string, image_url:?string, thumbnail_url:?string, meta_account_id:string}>
+     */
+    public function anunciosSinImagenLocal(): array
+    {
+        return $this->db->select(
+            "SELECT a.id, a.meta_ad_id, a.creative_id, a.image_url, a.thumbnail_url, cp.meta_account_id
+               FROM anuncios a
+               JOIN conjuntos_anuncios cs ON cs.id = a.conjunto_anuncios_id
+               JOIN campanias c ON c.id = cs.campania_id
+               JOIN cuentas_publicitarias cp ON cp.id = c.cuenta_publicitaria_id
+              WHERE a.imagen_local IS NULL
+                AND (a.image_url IS NOT NULL OR a.thumbnail_url IS NOT NULL OR a.creative_id IS NOT NULL)
+           ORDER BY a.id"
+        );
+    }
+
+    public function actualizarImagenesRemotasAnuncio(int $anuncioId, ?string $imageUrl, ?string $thumbnailUrl): void
+    {
+        $this->db->execute(
+            'UPDATE anuncios SET image_url = COALESCE(:i, image_url), thumbnail_url = COALESCE(:t, thumbnail_url) WHERE id = :id',
+            ['i' => $imageUrl, 't' => $thumbnailUrl, 'id' => $anuncioId]
+        );
+    }
+
     /** @return list<array<string,mixed>> Todos los anuncios de una campaña con su adset */
     public function anunciosDeCampania(int $campaniaId): array
     {
         return $this->db->select(
-            'SELECT a.id, a.meta_ad_id, a.nombre, a.tipo, a.thumbnail_url, a.image_url,
+            'SELECT a.id, a.meta_ad_id, a.nombre, a.tipo, a.thumbnail_url, a.image_url, a.imagen_local,
                     a.cuerpo, a.titulo, a.link_url, a.call_to_action, a.permalink_url, a.estado,
                     cs.nombre AS adset_nombre, cs.id AS adset_id
                FROM anuncios a

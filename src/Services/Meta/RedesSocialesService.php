@@ -7,6 +7,7 @@ namespace MisterCo\Reports\Services\Meta;
 use DateTimeImmutable;
 use DateTimeZone;
 use MisterCo\Reports\Repositories\RedesSocialesRepository;
+use MisterCo\Reports\Services\ImagenesLocales;
 use RuntimeException;
 use Throwable;
 
@@ -81,7 +82,64 @@ final class RedesSocialesService
     public function __construct(
         private readonly MetaTokenService $tokenService,
         private readonly RedesSocialesRepository $repo,
+        private readonly ImagenesLocales $imagenes,
     ) {
+    }
+
+    /**
+     * Copia local de las imágenes de publicaciones que todavía no la tienen. Si la
+     * URL guardada ya venció, le pide a Meta una nueva con el token de la página.
+     *
+     * @return array{recuperadas:int, fallidas:int}
+     */
+    public function recuperarImagenes(): array
+    {
+        $recuperadas = 0;
+        $fallidas = 0;
+        $clientes = [];
+        foreach ($this->repo->publicacionesSinImagenLocal() as $pub) {
+            $plataforma = (string) $pub['plataforma'];
+            $externoId = (string) $pub['externo_id'];
+            $archivo = $this->imagenes->guardar($pub['imagen_url'] !== null ? (string) $pub['imagen_url'] : null, "{$plataforma}:{$externoId}");
+
+            if ($archivo === null && !empty($pub['page_id'])) {
+                try {
+                    $api = $clientes[$pub['page_id']] ??= $this->clienteDePagina((string) $pub['page_id']);
+                    $datos = $plataforma === 'facebook'
+                        ? $this->get($api, $externoId, ['fields' => ['full_picture']])
+                        : $this->get($api, $externoId, ['fields' => ['media_url', 'thumbnail_url']]);
+                    $url = $plataforma === 'facebook'
+                        ? ($datos['full_picture'] ?? null)
+                        : ($datos['thumbnail_url'] ?? $datos['media_url'] ?? null);
+                    if ($url !== null) {
+                        $this->repo->actualizarImagenRemota($plataforma, $externoId, (string) $url);
+                        $archivo = $this->imagenes->guardar((string) $url, "{$plataforma}:{$externoId}");
+                    }
+                } catch (MetaRateLimitException $e) {
+                    throw $e;
+                } catch (MetaApiException) {
+                    // Publicación borrada o sin permisos: queda con la URL remota.
+                }
+            }
+
+            if ($archivo !== null) {
+                $this->repo->asignarImagenLocal($plataforma, $externoId, $archivo);
+                $recuperadas++;
+            } else {
+                $fallidas++;
+            }
+        }
+
+        return ['recuperadas' => $recuperadas, 'fallidas' => $fallidas];
+    }
+
+    /** Guarda la copia local de la imagen de una publicación recién importada. */
+    private function guardarImagen(string $plataforma, string $externoId, ?string $url): void
+    {
+        $archivo = $this->imagenes->guardar($url, "{$plataforma}:{$externoId}");
+        if ($archivo !== null) {
+            $this->repo->asignarImagenLocal($plataforma, $externoId, $archivo);
+        }
     }
 
     /**
@@ -359,6 +417,7 @@ final class RedesSocialesService
                     (int) ($post['comments']['summary']['total_count'] ?? 0),
                     (int) ($post['shares']['count'] ?? 0),
                 );
+                $this->guardarImagen('facebook', (string) $post['id'], isset($post['full_picture']) ? (string) $post['full_picture'] : null);
                 $publicaciones++;
             }
         } catch (MetaApiException $e) {
@@ -409,6 +468,7 @@ final class RedesSocialesService
                 (int) ($m['comments_count'] ?? 0),
                 0,
             );
+            $this->guardarImagen('instagram', (string) $m['id'], isset($m['thumbnail_url']) ? (string) $m['thumbnail_url'] : (isset($m['media_url']) ? (string) $m['media_url'] : null));
             $publicaciones++;
         }
         $this->llamadas++;

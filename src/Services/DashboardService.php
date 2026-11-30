@@ -648,7 +648,7 @@ final class DashboardService
 
         return $this->db->select(
             "SELECT
-                a.id, a.nombre, a.tipo, a.thumbnail_url, a.image_url,
+                a.id, a.nombre, a.tipo, a.thumbnail_url, a.image_url, a.imagen_local,
                 a.cuerpo, a.titulo, a.link_url, a.call_to_action, a.permalink_url, a.estado,
                 cs.id AS adset_id, cs.nombre AS adset_nombre, cs.optimization_goal,
                 c.objetivo AS objetivo_campania,
@@ -716,7 +716,7 @@ final class DashboardService
                                          AND ms.fecha BETWEEN :desde AND :hasta
              WHERE cs.campania_id = :cam
                {$exclAnunciosSql}
-          GROUP BY a.id, a.nombre, a.tipo, a.thumbnail_url, a.image_url,
+          GROUP BY a.id, a.nombre, a.tipo, a.thumbnail_url, a.image_url, a.imagen_local,
                    a.cuerpo, a.titulo, a.link_url, a.call_to_action, a.permalink_url, a.estado,
                    cs.id, cs.nombre, cs.optimization_goal, c.objetivo
           HAVING SUM(ms.gasto) > 0 OR SUM(ms.impresiones) > 0

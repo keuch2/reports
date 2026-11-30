@@ -160,6 +160,42 @@ final class RedesSocialesRepository
         );
     }
 
+    /** @param 'facebook'|'instagram' $plataforma */
+    public function asignarImagenLocal(string $plataforma, string $externoId, string $archivo): void
+    {
+        $this->db->execute(
+            'UPDATE meta_publicaciones SET imagen_local = :a WHERE plataforma = :pl AND externo_id = :x',
+            ['a' => $archivo, 'pl' => $plataforma, 'x' => $externoId]
+        );
+    }
+
+    /**
+     * Publicaciones sin copia local de su imagen, con la página cuyo token permite volver a pedirla.
+     *
+     * @return list<array{plataforma:string, externo_id:string, imagen_url:?string, page_id:string}>
+     */
+    public function publicacionesSinImagenLocal(): array
+    {
+        return $this->db->select(
+            "SELECT pub.plataforma, pub.externo_id, pub.imagen_url, COALESCE(p.page_id, pig.page_id) AS page_id
+               FROM meta_publicaciones pub
+          LEFT JOIN meta_paginas p ON pub.plataforma = 'facebook' AND p.id = pub.entidad_id
+          LEFT JOIN meta_instagram_cuentas ig ON pub.plataforma = 'instagram' AND ig.id = pub.entidad_id
+          LEFT JOIN meta_paginas pig ON pig.id = ig.pagina_id
+              WHERE pub.imagen_local IS NULL AND pub.imagen_url IS NOT NULL
+           ORDER BY pub.publicado_en DESC"
+        );
+    }
+
+    /** @param 'facebook'|'instagram' $plataforma */
+    public function actualizarImagenRemota(string $plataforma, string $externoId, string $url): void
+    {
+        $this->db->execute(
+            'UPDATE meta_publicaciones SET imagen_url = :u WHERE plataforma = :pl AND externo_id = :x',
+            ['u' => $url, 'pl' => $plataforma, 'x' => $externoId]
+        );
+    }
+
     // --- Asignación a clientes ---------------------------------------------
 
     /** @return list<int> */
@@ -274,7 +310,7 @@ final class RedesSocialesRepository
             : ['permisos_cliente_instagram', 'cuenta_id', 'meta_instagram_cuentas', "CONCAT('@', e.username)"];
 
         return $this->db->select(
-            "SELECT pub.publicado_en, pub.tipo, pub.texto, pub.imagen_url, pub.permalink,
+            "SELECT pub.publicado_en, pub.tipo, pub.texto, pub.imagen_url, pub.imagen_local, pub.permalink,
                     pub.me_gusta, pub.comentarios, pub.compartidos,
                     pub.me_gusta + pub.comentarios + pub.compartidos AS interacciones,
                     {$nombre} AS cuenta

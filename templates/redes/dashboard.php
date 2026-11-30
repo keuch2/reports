@@ -136,8 +136,11 @@ $nombres = array_merge(
                     <div class="publicaciones">
                         <?php foreach ($d['publicaciones'] as $p): ?>
                             <article class="publicacion">
-                                <?php if (!empty($p['imagen_url'])): ?>
-                                    <img class="publicacion__imagen" src="<?= $view->e((string) $p['imagen_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer">
+                                <?php $imagen = $view->urlImagen($p['imagen_local'] ?? null, $p['imagen_url'] ?? null); ?>
+                                <?php if ($imagen !== ''): ?>
+                                    <img class="publicacion__imagen" src="<?= $view->e($imagen) ?>" alt="" loading="lazy" referrerpolicy="no-referrer">
+                                <?php elseif (!empty($p['imagen_url'])): ?>
+                                    <div class="publicacion__imagen publicacion__imagen--vacia">Imagen no disponible</div>
                                 <?php endif; ?>
                                 <div class="publicacion__cuerpo">
                                     <small class="muted"><?= $view->e(date('d/m/Y', strtotime((string) $p['publicado_en']))) ?> · <?= $view->e((string) $p['cuenta']) ?></small>
