@@ -16,8 +16,8 @@ use MisterCo\Reports\Services\ReporteCombinadoService;
 use MisterCo\Reports\Services\ReportePdfService;
 
 /**
- * "Armar reporte": el cliente elige campañas de Meta, Google Ads y TikTok y
- * propiedades de Analytics, y un rango; ve el reporte combinado y lo exporta
+ * "Armar reporte": el cliente elige campañas de Meta, Google Ads y TikTok,
+ * propiedades de Analytics y páginas/cuentas de Facebook e Instagram, y un rango; ve el reporte combinado y lo exporta
  * en PDF. Sirve al cliente (/cliente/armar-reporte) y a la vista previa del
  * admin (/admin/clientes/{id}/armar-reporte), como ReporteFuenteController.
  *
@@ -51,7 +51,7 @@ final class ReporteCombinadoController
             'periodo' => $periodo,
             'meses_disponibles' => $meses,
             'reporte' => $seleccion !== [] ? $service->datos($clienteId, $periodo, $seleccion) : null,
-            'error' => $pedido && $seleccion === [] ? 'Elegí al menos una campaña o una propiedad de Analytics.' : null,
+            'error' => $pedido && $seleccion === [] ? 'Elegí al menos una campaña, una propiedad de Analytics o una página o cuenta de redes.' : null,
         ]));
     }
 

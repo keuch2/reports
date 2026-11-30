@@ -9,14 +9,16 @@ use MisterCo\Reports\Domain\EtiquetasTiktok;
 use MisterCo\Reports\Domain\PeriodoReporte;
 use MisterCo\Reports\Repositories\GoogleAdsRepository;
 use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
+use MisterCo\Reports\Repositories\RedesSocialesRepository;
 
 /**
- * Reporte combinado: campañas de Meta Ads, Google Ads y TikTok Ads y
- * propiedades de Google Analytics elegidas por el cliente, en un mismo rango.
+ * Reporte combinado: campañas de Meta Ads, Google Ads y TikTok Ads,
+ * propiedades de Google Analytics y páginas de Facebook / cuentas de Instagram
+ * elegidas por el cliente, en un mismo rango.
  *
  * Cada sección sale de las MISMAS consultas que el dashboard de su fuente
  * (DashboardService, GoogleAdsRepository, TiktokReporteService,
- * GoogleAnalyticsRepository), así los números coinciden con lo que el cliente
+ * GoogleAnalyticsRepository, RedesSocialesRepository), así los números coinciden con lo que el cliente
  * ve por separado. Solo se aceptan ids asignados al cliente.
  */
 final class ReporteCombinadoService
@@ -27,6 +29,20 @@ final class ReporteCombinadoService
         'google_ads' => 'Google Ads',
         'tiktok' => 'TikTok Ads',
         'analytics' => 'Google Analytics',
+        'facebook' => 'Facebook',
+        'instagram' => 'Instagram',
+    ];
+
+    /** Fuentes orgánicas de Meta y sus indicadores: [etiqueta, columna] (como el dashboard de redes). */
+    public const KPIS_REDES = [
+        'facebook' => [
+            ['Visualizaciones', 'visualizaciones'], ['Espectadores', 'espectadores'], ['Interacciones', 'interacciones'],
+            ['Nuevos seguidores', 'nuevos_seguidores'], ['Dejaron de seguir', 'dejaron_de_seguir'], ['Visitas al perfil', 'visitas_perfil'],
+        ],
+        'instagram' => [
+            ['Visualizaciones', 'visualizaciones'], ['Alcance', 'alcance'], ['Cuentas que interactuaron', 'cuentas_interactuaron'],
+            ['Interacciones', 'interacciones'], ['Nuevos seguidores', 'nuevos_seguidores'], ['Toques en enlaces', 'toques_enlaces'],
+        ],
     ];
 
     /** Fuentes publicitarias (tienen inversión y se suman en el resumen). */
@@ -44,6 +60,7 @@ final class ReporteCombinadoService
         private readonly GoogleAdsRepository $googleAds,
         private readonly TiktokReporteService $tiktok,
         private readonly GoogleAnalyticsRepository $analytics,
+        private readonly RedesSocialesRepository $redes,
     ) {
     }
 
@@ -65,6 +82,10 @@ final class ReporteCombinadoService
                 $this->tiktok->campanias($clienteId)),
             'analytics' => array_map(static fn ($p) => $fila((int) $p['id'], (string) $p['nombre'], (string) ($p['cuenta_nombre'] ?? '')),
                 $this->analytics->propiedadesDelCliente($clienteId)),
+            'facebook' => array_map(static fn ($p) => $fila((int) $p['id'], (string) $p['nombre'], self::seguidores($p['seguidores'])),
+                $this->redes->paginasDelCliente($clienteId)),
+            'instagram' => array_map(static fn ($c) => $fila((int) $c['id'], '@' . $c['username'], self::seguidores($c['seguidores'])),
+                $this->redes->instagramDelCliente($clienteId)),
         ];
     }
 
@@ -114,6 +135,7 @@ final class ReporteCombinadoService
             $this->googleAds->mesesConDatos($clienteId),
             $this->tiktok->meses($clienteId),
             $this->analytics->mesesConDatos($clienteId),
+            $this->redes->mesesConDatos($clienteId),
         ));
         rsort($meses);
 
@@ -189,6 +211,25 @@ final class ReporteCombinadoService
                 'propiedades' => $this->analytics->porPropiedad($clienteId, $desde, $hasta, $ids),
                 'canales' => $this->analytics->porCanal($clienteId, $desde, $hasta, $ids),
                 'evolucion' => $this->analytics->evolucionDiaria($clienteId, $desde, $hasta, $ids),
+            ];
+        }
+
+        foreach (['facebook', 'instagram'] as $red) {
+            if (!isset($seleccion[$red])) {
+                continue;
+            }
+            $ids = $seleccion[$red];
+            $metricas = fn (?string $agrupar) => $red === 'facebook'
+                ? $this->redes->metricasFacebook($clienteId, $desde, $hasta, $agrupar, $ids)
+                : $this->redes->metricasInstagram($clienteId, $desde, $hasta, $agrupar, $ids);
+            $entidades = $red === 'facebook' ? $this->redes->paginasDelCliente($clienteId) : $this->redes->instagramDelCliente($clienteId);
+            $elegidas = array_filter($entidades, static fn ($e) => in_array((int) $e['id'], $ids, true) && $e['seguidores'] !== null);
+            $secciones[$red] = [
+                'totales' => $metricas(null)[0] ?? [],
+                'por_entidad' => $metricas('entidad'),
+                'seguidores' => $elegidas === [] ? null : (int) array_sum(array_column($elegidas, 'seguidores')),
+                'cantidad_publicaciones' => $this->redes->cantidadPublicaciones($red, $clienteId, $desde, $hasta, $ids),
+                'publicaciones' => $this->redes->publicaciones($red, $clienteId, $desde, $hasta, 5, $ids),
             ];
         }
 
@@ -289,6 +330,11 @@ final class ReporteCombinadoService
         }
 
         return $resultados;
+    }
+
+    private static function seguidores(mixed $n): string
+    {
+        return $n === null ? '' : number_format((int) $n, 0, ',', '.') . ' seguidores';
     }
 
     private function monedaGoogle(int $clienteId): string

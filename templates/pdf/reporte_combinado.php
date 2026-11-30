@@ -143,6 +143,60 @@ $nombresFuentes = implode(', ', array_map(static fn ($f) => ReporteCombinadoServ
     <?php endif; ?>
 <?php endif; ?>
 
+<?php foreach (['facebook', 'instagram'] as $red):
+    if (!isset($secciones[$red])) continue;
+    $r = $secciones[$red];
+    $t = $r['totales'];
+    $kpis = ReporteCombinadoService::KPIS_REDES[$red];
+    if ($r['seguidores'] !== null) {
+        array_unshift($kpis, ['Seguidores', '__seguidores']);
+    }
+    $kpis[] = ['Publicaciones', '__publicaciones'];
+    $valor = static fn (string $col) => match ($col) {
+        '__seguidores' => $r['seguidores'],
+        '__publicaciones' => $r['cantidad_publicaciones'],
+        default => $t[$col] ?? null,
+    };
+?>
+    <h2><?= $view->e(ReporteCombinadoService::FUENTES[$red]) ?></h2>
+    <table class="kpi-row">
+        <tr>
+        <?php foreach ($kpis as $i => [$etiqueta, $columna]):
+            if ($i > 0 && $i % 3 === 0): ?></tr><tr><?php endif; ?>
+            <td><div class="kpi-label"><?= $view->e($etiqueta) ?></div><div class="kpi-value"><?= $valor($columna) === null ? '—' : $fmtNum($valor($columna)) ?></div></td>
+        <?php endforeach; ?>
+        <?php for ($resto = count($kpis) % 3; $resto > 0 && $resto < 3; $resto++): ?><td></td><?php endfor; ?>
+        </tr>
+    </table>
+    <?php if (count($r['por_entidad']) > 1): ?>
+        <table>
+            <thead><tr><th><?= $red === 'facebook' ? 'Página' : 'Cuenta' ?></th><th class="num">Visualizaciones</th><th class="num">Interacciones</th><th class="num">Nuevos seguidores</th></tr></thead>
+            <tbody>
+            <?php foreach ($r['por_entidad'] as $e): ?>
+                <tr><td><?= $view->e((string) $e['entidad']) ?></td><td class="num"><?= ($e['visualizaciones'] ?? null) === null ? '—' : $fmtNum($e['visualizaciones']) ?></td><td class="num"><?= ($e['interacciones'] ?? null) === null ? '—' : $fmtNum($e['interacciones']) ?></td><td class="num"><?= ($e['nuevos_seguidores'] ?? null) === null ? '—' : $fmtNum($e['nuevos_seguidores']) ?></td></tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+    <?php if ($r['publicaciones'] !== []): ?>
+        <p style="margin-top:8pt"><strong>Publicaciones con más interacciones</strong></p>
+        <table>
+            <thead><tr><th>Publicación</th><th>Fecha</th><th class="num">Me gusta</th><th class="num">Coment.</th><th class="num">Compart.</th></tr></thead>
+            <tbody>
+            <?php foreach ($r['publicaciones'] as $p): ?>
+                <tr>
+                    <td><?= $view->e(mb_strimwidth((string) ($p['texto'] ?? ''), 0, 90, '…') ?: '(sin texto)') ?><br><span class="muted"><?= $view->e((string) $p['cuenta']) ?></span></td>
+                    <td><?= $view->e(substr((string) $p['publicado_en'], 0, 10)) ?></td>
+                    <td class="num"><?= $fmtNum($p['me_gusta']) ?></td>
+                    <td class="num"><?= $fmtNum($p['comentarios']) ?></td>
+                    <td class="num"><?= $fmtNum($p['compartidos']) ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+<?php endforeach; ?>
+
 <?php
 // Cuadro de costos sobre la inversión total (misma fórmula que los demás PDF:
 // comisión 20% + IVA 10% sobre el subtotal). Solo si todo está en una moneda.

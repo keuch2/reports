@@ -197,6 +197,7 @@ final class Application
             $c->get(GoogleAdsRepository::class),
             $c->get(TiktokReporteService::class),
             $c->get(GoogleAnalyticsRepository::class),
+            $c->get(RedesSocialesRepository::class),
         ));
         $container->bind(DashboardPreferenciasService::class, fn (Container $c) => new DashboardPreferenciasService($c->get(Database::class)));
         $container->bind(AnalisisCampaniaService::class, fn () => new AnalisisCampaniaService());

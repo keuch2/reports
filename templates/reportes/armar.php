@@ -45,7 +45,7 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
         <div class="page-header__texto">
             <span class="page-header__eyebrow">Reporte combinado</span>
             <h1>Armar reporte</h1>
-            <p class="page-header__sub">Elegí campañas de distintas plataformas y propiedades de Analytics, y un período. Vas a ver el reporte acá y lo podés exportar en PDF.</p>
+            <p class="page-header__sub">Elegí campañas de distintas plataformas, propiedades de Analytics y páginas o cuentas de Facebook e Instagram, y un período. Vas a ver el reporte acá y lo podés exportar en PDF.</p>
         </div>
     </div>
 
@@ -239,6 +239,52 @@ $paramsSeleccion = ReporteCombinadoService::parametros($seleccion);
                 <?php endif; ?>
             </section>
         <?php endif; ?>
+
+        <?php foreach (['facebook', 'instagram'] as $red):
+            if (!isset($secciones[$red])) continue;
+            $r = $secciones[$red];
+            $t = $r['totales'];
+        ?>
+            <section class="card">
+                <div class="card__cabecera"><h2><?= $view->e(ReporteCombinadoService::FUENTES[$red]) ?> <span class="contador"><?= count($seleccion[$red] ?? []) ?></span></h2></div>
+                <div class="kpi-grid">
+                    <?php if ($r['seguidores'] !== null): ?>
+                        <div class="kpi"><span class="kpi__label">Seguidores</span><span class="kpi__value"><?= $fmtNum($r['seguidores']) ?></span></div>
+                    <?php endif; ?>
+                    <?php foreach (ReporteCombinadoService::KPIS_REDES[$red] as [$etiqueta, $columna]): ?>
+                        <div class="kpi"><span class="kpi__label"><?= $view->e($etiqueta) ?></span><span class="kpi__value"><?= ($t[$columna] ?? null) === null ? '—' : $fmtNum($t[$columna]) ?></span></div>
+                    <?php endforeach; ?>
+                    <div class="kpi"><span class="kpi__label">Publicaciones</span><span class="kpi__value"><?= $fmtNum($r['cantidad_publicaciones']) ?></span></div>
+                </div>
+                <?php if (count($r['por_entidad']) > 1): ?>
+                    <table class="table" style="margin-top:1rem">
+                        <thead><tr><th><?= $red === 'facebook' ? 'Página' : 'Cuenta' ?></th><th class="num">Visualizaciones</th><th class="num">Interacciones</th><th class="num">Nuevos seguidores</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($r['por_entidad'] as $e): ?>
+                            <tr><td><?= $view->e((string) $e['entidad']) ?></td><td class="num"><?= ($e['visualizaciones'] ?? null) === null ? '—' : $fmtNum($e['visualizaciones']) ?></td><td class="num"><?= ($e['interacciones'] ?? null) === null ? '—' : $fmtNum($e['interacciones']) ?></td><td class="num"><?= ($e['nuevos_seguidores'] ?? null) === null ? '—' : $fmtNum($e['nuevos_seguidores']) ?></td></tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
+                <?php if ($r['publicaciones'] !== []): ?>
+                    <h3 style="margin-top:1rem">Publicaciones con más interacciones</h3>
+                    <table class="table">
+                        <thead><tr><th>Publicación</th><th>Fecha</th><th class="num">Me gusta</th><th class="num">Comentarios</th><th class="num">Compartidos</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($r['publicaciones'] as $p): ?>
+                            <tr>
+                                <td><?= $view->e(mb_strimwidth((string) ($p['texto'] ?? ''), 0, 90, '…') ?: '(sin texto)') ?><?php if (!empty($p['permalink'])): ?> <a href="<?= $view->e((string) $p['permalink']) ?>" target="_blank" rel="noopener noreferrer">Ver ↗</a><?php endif; ?><br><small class="muted"><?= $view->e((string) $p['cuenta']) ?></small></td>
+                                <td><small><?= $view->e(substr((string) $p['publicado_en'], 0, 10)) ?></small></td>
+                                <td class="num"><?= $fmtNum($p['me_gusta']) ?></td>
+                                <td class="num"><?= $fmtNum($p['comentarios']) ?></td>
+                                <td class="num"><?= $fmtNum($p['compartidos']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
+            </section>
+        <?php endforeach; ?>
 
         <section class="card">
             <h2>Exportar en PDF</h2>

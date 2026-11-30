@@ -285,15 +285,15 @@ final class RedesSocialesRepository
      *
      * @return list<array<string,mixed>>
      */
-    public function metricasFacebook(int $clienteId, string $desde, string $hasta, ?string $agrupar = null): array
+    public function metricasFacebook(int $clienteId, string $desde, string $hasta, ?string $agrupar = null, ?array $soloEntidades = null): array
     {
-        return $this->metricas('facebook', $clienteId, $desde, $hasta, $agrupar);
+        return $this->metricas('facebook', $clienteId, $desde, $hasta, $agrupar, $soloEntidades);
     }
 
     /** @return list<array<string,mixed>> Igual que metricasFacebook, para Instagram. */
-    public function metricasInstagram(int $clienteId, string $desde, string $hasta, ?string $agrupar = null): array
+    public function metricasInstagram(int $clienteId, string $desde, string $hasta, ?string $agrupar = null, ?array $soloEntidades = null): array
     {
-        return $this->metricas('instagram', $clienteId, $desde, $hasta, $agrupar);
+        return $this->metricas('instagram', $clienteId, $desde, $hasta, $agrupar, $soloEntidades);
     }
 
     /**
@@ -303,8 +303,9 @@ final class RedesSocialesRepository
      * @param 'facebook'|'instagram' $plataforma
      * @return list<array<string,mixed>>
      */
-    public function publicaciones(string $plataforma, int $clienteId, string $desde, string $hasta, int $limite = 10): array
+    public function publicaciones(string $plataforma, int $clienteId, string $desde, string $hasta, int $limite = 10, ?array $soloEntidades = null): array
     {
+        [$filtro, $filtroParams] = self::filtroEntidades($soloEntidades, 'pub.entidad_id');
         [$permisos, $fk, $tablaEntidad, $nombre] = $plataforma === 'facebook'
             ? ['permisos_cliente_meta_pagina', 'pagina_id', 'meta_paginas', 'e.nombre']
             : ['permisos_cliente_instagram', 'cuenta_id', 'meta_instagram_cuentas', "CONCAT('@', e.username)"];
@@ -317,24 +318,25 @@ final class RedesSocialesRepository
                FROM meta_publicaciones pub
                JOIN {$permisos} pc ON pc.{$fk} = pub.entidad_id AND pc.cliente_id = :c
                JOIN {$tablaEntidad} e ON e.id = pub.entidad_id
-              WHERE pub.plataforma = :pl AND pub.publicado_en BETWEEN :d AND :h
+              WHERE pub.plataforma = :pl AND pub.publicado_en BETWEEN :d AND :h{$filtro}
            ORDER BY interacciones DESC, pub.publicado_en DESC
               LIMIT " . (int) $limite,
-            ['c' => $clienteId, 'pl' => $plataforma, 'd' => $desde . ' 00:00:00', 'h' => $hasta . ' 23:59:59']
+            ['c' => $clienteId, 'pl' => $plataforma, 'd' => $desde . ' 00:00:00', 'h' => $hasta . ' 23:59:59'] + $filtroParams
         );
     }
 
     /** @param 'facebook'|'instagram' $plataforma */
-    public function cantidadPublicaciones(string $plataforma, int $clienteId, string $desde, string $hasta): int
+    public function cantidadPublicaciones(string $plataforma, int $clienteId, string $desde, string $hasta, ?array $soloEntidades = null): int
     {
+        [$filtro, $filtroParams] = self::filtroEntidades($soloEntidades, 'pub.entidad_id');
         [$permisos, $fk] = $plataforma === 'facebook'
             ? ['permisos_cliente_meta_pagina', 'pagina_id']
             : ['permisos_cliente_instagram', 'cuenta_id'];
         $row = $this->db->selectOne(
             "SELECT COUNT(*) AS n FROM meta_publicaciones pub
                JOIN {$permisos} pc ON pc.{$fk} = pub.entidad_id AND pc.cliente_id = :c
-              WHERE pub.plataforma = :pl AND pub.publicado_en BETWEEN :d AND :h",
-            ['c' => $clienteId, 'pl' => $plataforma, 'd' => $desde . ' 00:00:00', 'h' => $hasta . ' 23:59:59']
+              WHERE pub.plataforma = :pl AND pub.publicado_en BETWEEN :d AND :h{$filtro}",
+            ['c' => $clienteId, 'pl' => $plataforma, 'd' => $desde . ' 00:00:00', 'h' => $hasta . ' 23:59:59'] + $filtroParams
         );
 
         return (int) ($row['n'] ?? 0);
@@ -345,7 +347,7 @@ final class RedesSocialesRepository
      * @param 'entidad'|'fecha'|null $agrupar
      * @return list<array<string,mixed>>
      */
-    private function metricas(string $plataforma, int $clienteId, string $desde, string $hasta, ?string $agrupar): array
+    private function metricas(string $plataforma, int $clienteId, string $desde, string $hasta, ?string $agrupar, ?array $soloEntidades = null): array
     {
         [$tabla, $fk, $permisos, $tablaEntidad, $nombre, $columnas] = $plataforma === 'facebook'
             ? ['meta_paginas_metricas_diarias', 'pagina_id', 'permisos_cliente_meta_pagina', 'meta_paginas', 'e.nombre', self::COLUMNAS_FACEBOOK]
@@ -357,6 +359,7 @@ final class RedesSocialesRepository
             array_diff($columnas, ['seguidores_total'])
         );
         $select = implode(', ', $sumas);
+        [$filtro, $filtroParams] = self::filtroEntidades($soloEntidades, 'm.' . $fk);
         [$grupo, $orden, $extra] = match ($agrupar) {
             'entidad' => ["GROUP BY e.id, {$nombre}", 'ORDER BY entidad', "e.id AS entidad_id, {$nombre} AS entidad, "],
             'fecha' => ['GROUP BY m.fecha', 'ORDER BY m.fecha', 'm.fecha, '],
@@ -368,10 +371,33 @@ final class RedesSocialesRepository
                FROM {$tabla} m
                JOIN {$permisos} pc ON pc.{$fk} = m.{$fk} AND pc.cliente_id = :c
                JOIN {$tablaEntidad} e ON e.id = m.{$fk}
-              WHERE m.fecha BETWEEN :d AND :h
+              WHERE m.fecha BETWEEN :d AND :h{$filtro}
               {$grupo} {$orden}",
-            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta]
+            ['c' => $clienteId, 'd' => $desde, 'h' => $hasta] + $filtroParams
         );
+    }
+
+    /**
+     * Fragmento " AND {columna} IN (...)" para limitar a las páginas o cuentas
+     * elegidas (reporte combinado). Va además del JOIN con los permisos.
+     *
+     * @param list<int>|null $ids null = todas las asignadas.
+     * @return array{0: string, 1: array<string, int>}
+     */
+    private static function filtroEntidades(?array $ids, string $columna): array
+    {
+        if ($ids === null) {
+            return ['', []];
+        }
+        if ($ids === []) {
+            return [' AND 1 = 0', []];
+        }
+        $params = [];
+        foreach (array_values($ids) as $i => $id) {
+            $params['ent' . $i] = (int) $id;
+        }
+
+        return [' AND ' . $columna . ' IN (:' . implode(', :', array_keys($params)) . ')', $params];
     }
 
     // --- Importaciones -----------------------------------------------------
