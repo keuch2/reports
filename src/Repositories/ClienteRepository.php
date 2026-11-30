@@ -175,7 +175,7 @@ final class ClienteRepository
     /**
      * Qué fuentes de datos tiene asignadas el cliente (para su navegación).
      *
-     * @return array{meta: bool, google_ads: bool, analytics: bool, redes: bool}
+     * @return array{meta: bool, google_ads: bool, analytics: bool, redes: bool, tiktok: bool}
      */
     public function fuentesAsignadas(int $clienteId): array
     {
@@ -184,8 +184,9 @@ final class ClienteRepository
                     EXISTS(SELECT 1 FROM permisos_cliente_google_ads_campania WHERE cliente_id = :c2) AS google_ads,
                     EXISTS(SELECT 1 FROM permisos_cliente_ga4_propiedad WHERE cliente_id = :c3) AS analytics,
                     (EXISTS(SELECT 1 FROM permisos_cliente_meta_pagina WHERE cliente_id = :c4)
-                     OR EXISTS(SELECT 1 FROM permisos_cliente_instagram WHERE cliente_id = :c5)) AS redes',
-            ['c1' => $clienteId, 'c2' => $clienteId, 'c3' => $clienteId, 'c4' => $clienteId, 'c5' => $clienteId]
+                     OR EXISTS(SELECT 1 FROM permisos_cliente_instagram WHERE cliente_id = :c5)) AS redes,
+                    EXISTS(SELECT 1 FROM permisos_cliente_tiktok_campania WHERE cliente_id = :c6) AS tiktok',
+            ['c1' => $clienteId, 'c2' => $clienteId, 'c3' => $clienteId, 'c4' => $clienteId, 'c5' => $clienteId, 'c6' => $clienteId]
         );
 
         return [
@@ -193,6 +194,7 @@ final class ClienteRepository
             'google_ads' => (bool) ($row['google_ads'] ?? false),
             'analytics' => (bool) ($row['analytics'] ?? false),
             'redes' => (bool) ($row['redes'] ?? false),
+            'tiktok' => (bool) ($row['tiktok'] ?? false),
         ];
     }
 }

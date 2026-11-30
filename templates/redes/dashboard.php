@@ -4,7 +4,7 @@
 /** @var array<string,mixed> $cliente */
 /** @var bool $es_admin */
 /** @var string $base */
-/** @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool} $fuentes */
+/** @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool, tiktok: bool} $fuentes */
 /** @var \MisterCo\Reports\Domain\PeriodoReporte $periodo */
 /** @var list<string> $meses_disponibles */
 /** @var list<array<string,mixed>> $paginas */

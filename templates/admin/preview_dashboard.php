@@ -3,7 +3,7 @@
  * @var \MisterCo\Reports\Core\View $view
  * @var \MisterCo\Reports\Domain\Usuario $usuario
  * @var array<string,mixed> $cliente
- * @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool} $fuentes
+ * @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool, tiktok: bool} $fuentes
  * @var int $campanias_asignadas_count
  * @var string $moneda
  * @var \MisterCo\Reports\Domain\PeriodoReporte $periodo
@@ -40,6 +40,8 @@ $base = '/admin/clientes/' . ((int) $cliente['id']);
             'meses_disponibles' => $meses_disponibles,
             'moneda' => $moneda,
             'campanias_asignadas_count' => $campanias_asignadas_count,
+            'seleccion' => $seleccion,
+            'campanias_opciones' => $campanias_opciones,
             'resumen' => $resumen,
             'widgets_visibles' => $widgets_visibles,
             'widgets_disponibles' => $widgets_disponibles,

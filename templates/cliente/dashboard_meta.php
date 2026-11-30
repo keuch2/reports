@@ -19,6 +19,8 @@
         'meses_disponibles' => $meses_disponibles,
         'moneda' => $moneda,
         'campanias_asignadas_count' => $campanias_asignadas_count,
+        'seleccion' => $seleccion,
+        'campanias_opciones' => $campanias_opciones,
         'resumen' => $resumen,
         'widgets_visibles' => $widgets_visibles,
         'widgets_disponibles' => $widgets_disponibles,

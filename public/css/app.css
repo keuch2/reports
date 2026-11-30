@@ -508,6 +508,25 @@ h3 { font-weight: 700; font-size: 1rem; }
 }
 .filtro-periodo__exportar { margin: 0 0 0 auto; }
 
+/* Selector de campañas del reporte (dentro de .filtro-periodo) */
+.selector-campanias__form { flex-direction: column; align-items: stretch; width: min(420px, calc(100vw - 32px)); }
+.selector-campanias__lista {
+    margin: 0; padding: 0; border: 0;
+    display: flex; flex-direction: column; gap: 2px;
+    max-height: 320px; overflow-y: auto;
+}
+.selector-campanias__item {
+    display: flex; gap: var(--space-2); align-items: flex-start;
+    padding: 6px 8px; border-radius: var(--radius-sm);
+    font-size: 0.9rem; cursor: pointer;
+}
+.selector-campanias__item:hover { background: var(--color-surface-2); }
+.selector-campanias__item input { margin-top: 3px; }
+.selector-campanias__item small { display: block; }
+.selector-campanias__acciones { display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end; }
+.selector-campanias__aviso { margin: 0; font-size: 0.85rem; }
+.selector-campanias__resumen { margin: var(--space-2) 0 0; font-size: 0.88rem; }
+
 /* Compatibilidad: filtro anterior en pantallas que aún lo usan */
 .dashboard-filters {
     display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end;

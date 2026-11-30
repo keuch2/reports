@@ -14,6 +14,7 @@ $secciones = [
     'importar' => ['Importar', '/admin/importar', 'importar'],
     'meta' => ['Meta', '/admin/meta', 'meta'],
     'google' => ['Google', '/admin/google', 'google-ads'],
+    'tiktok' => ['TikTok', '/admin/tiktok', 'tiktok'],
     'plantillas' => ['Plantillas', '/admin/plantillas', 'plantillas'],
     'usuarios' => ['Admins', '/admin/usuarios', 'usuarios'],
     'auditoria' => ['Auditoría', '/admin/auditoria', 'auditoria'],

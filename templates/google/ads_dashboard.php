@@ -11,6 +11,8 @@
 /** @var array<string,mixed> $totales */
 /** @var list<array<string,mixed>> $campanias */
 /** @var list<array<string,mixed>> $evolucion */
+/** @var \MisterCo\Reports\Domain\SeleccionCampanias $seleccion */
+/** @var list<array{id:int, nombre:string, detalle:string}> $campanias_opciones */
 
 use MisterCo\Reports\Domain\EtiquetasGoogle;
 
@@ -36,7 +38,13 @@ $hayValor = (float) ($totales['valor_conversiones'] ?? 0) > 0;
     <div class="header-row">
         <div>
             <h1>Google Ads</h1>
-            <p class="muted"><?= $campanias_asignadas_count ?> campaña<?= $campanias_asignadas_count === 1 ? '' : 's' ?> asignada<?= $campanias_asignadas_count === 1 ? '' : 's' ?></p>
+            <p class="muted">
+                <?php if ($seleccion->esTodas()): ?>
+                    <?= $campanias_asignadas_count ?> campaña<?= $campanias_asignadas_count === 1 ? '' : 's' ?> asignada<?= $campanias_asignadas_count === 1 ? '' : 's' ?>
+                <?php else: ?>
+                    <?= count($seleccion->ids) ?> de <?= count($campanias_opciones) ?> campañas seleccionadas
+                <?php endif; ?>
+            </p>
         </div>
     </div>
 
@@ -48,6 +56,8 @@ $hayValor = (float) ($totales['valor_conversiones'] ?? 0) > 0;
             'periodo' => $periodo,
             'meses_disponibles' => $meses_disponibles,
             'exportar' => ['metodo' => 'get', 'url' => $view->url($base . '/reporte')],
+            'seleccion' => $seleccion,
+            'campanias_opciones' => $campanias_opciones,
         ]) ?>
 
         <div class="kpi-grid">
@@ -77,6 +87,7 @@ $hayValor = (float) ($totales['valor_conversiones'] ?? 0) > 0;
 
         <article class="card">
             <h2>Campañas (<?= count($campanias) ?>)</h2>
+            <p class="muted">Entrá a cada campaña para ver sus grupos de anuncios y anuncios.</p>
             <?php if ($campanias === []): ?>
                 <p class="muted">No hay datos para el rango <?= $view->e($periodo->desde) ?> → <?= $view->e($periodo->hasta) ?>.</p>
             <?php else: ?>
@@ -98,7 +109,10 @@ $hayValor = (float) ($totales['valor_conversiones'] ?? 0) > 0;
                     <tbody>
                     <?php foreach ($campanias as $c): ?>
                         <tr>
-                            <td><?= $view->e((string) $c['campania']) ?><br><small class="muted"><?= $view->e((string) $c['cuenta_nombre']) ?></small></td>
+                            <td>
+                                <a href="<?= $view->e($view->url($base . '/campanias/' . (int) $c['campania_id']) . ($periodo->query() !== '' ? '?' . $periodo->query() : '')) ?>"><?= $view->e((string) $c['campania']) ?></a>
+                                <br><small class="muted"><?= $view->e((string) $c['cuenta_nombre']) ?></small>
+                            </td>
                             <td><?= $view->e(EtiquetasGoogle::tipoCampania($c['tipo_canal'])) ?></td>
                             <td><?= $view->e(EtiquetasGoogle::estadoCampania($c['estado'])) ?></td>
                             <td class="num"><?= $view->e($conMoneda($c['gasto'])) ?></td>

@@ -16,9 +16,15 @@
  * @var array<string,string> $widgets_disponibles
  * @var array{filtro:string, exportar:string, campania:string, comparar:string, preferencias:?string} $urls
  * @var string $titulo_pagina
+ * @var \MisterCo\Reports\Domain\SeleccionCampanias|null $seleccion Campañas elegidas en el filtro.
+ * @var list<array{id:int, nombre:string, detalle:string}>|null $campanias_opciones
  */
 
+use MisterCo\Reports\Domain\SeleccionCampanias;
 use MisterCo\Reports\Domain\Tendencia;
+
+$seleccion = $seleccion ?? SeleccionCampanias::todas();
+$campanias_opciones = $campanias_opciones ?? [];
 
 $totales = $resumen['totales'];
 $anterior = $resumen['totales_anterior'];
@@ -93,7 +99,13 @@ $hayResultadosDiarios = array_sum(array_map(
     <div class="page-header__texto">
         <span class="page-header__eyebrow">Meta Ads</span>
         <h1><?= $view->e($titulo_pagina) ?></h1>
-        <p class="page-header__sub"><?= $view->e($periodo->etiqueta()) ?> · <?= $campanias_asignadas_count ?> campaña<?= $campanias_asignadas_count === 1 ? '' : 's' ?> asignada<?= $campanias_asignadas_count === 1 ? '' : 's' ?></p>
+        <p class="page-header__sub"><?= $view->e($periodo->etiqueta()) ?> ·
+            <?php if ($seleccion->esTodas()): ?>
+                <?= $campanias_asignadas_count ?> campaña<?= $campanias_asignadas_count === 1 ? '' : 's' ?> asignada<?= $campanias_asignadas_count === 1 ? '' : 's' ?>
+            <?php else: ?>
+                <?= count($seleccion->ids) ?> de <?= $campanias_asignadas_count ?> campañas seleccionadas
+            <?php endif; ?>
+        </p>
     </div>
     <div class="page-header__acciones">
         <a href="<?= $view->e($urls['comparar']) ?>" class="btn btn--secondary"><?= $view->icono('comparar', 16) ?> Comparar campañas</a>
@@ -114,6 +126,8 @@ $hayResultadosDiarios = array_sum(array_map(
     'periodo' => $periodo,
     'meses_disponibles' => $meses_disponibles,
     'exportar' => ['metodo' => 'get', 'url' => $urls['exportar']],
+    'seleccion' => $seleccion,
+    'campanias_opciones' => $campanias_opciones,
 ]) ?>
 
 <?php if ($resumen['resultados_por_tipo'] !== []): ?>

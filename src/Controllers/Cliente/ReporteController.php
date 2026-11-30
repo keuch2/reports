@@ -9,6 +9,7 @@ use MisterCo\Reports\Core\Request;
 use MisterCo\Reports\Core\Response;
 use MisterCo\Reports\Core\View;
 use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Domain\SeleccionCampanias;
 use MisterCo\Reports\Domain\Usuario;
 use MisterCo\Reports\Repositories\EntidadesMetaRepository;
 use MisterCo\Reports\Repositories\PlantillaPdfRepository;
@@ -30,7 +31,8 @@ final class ReporteController
         $clienteId = (int) $usuario->clienteId;
 
         $dashboard = $this->container->get(DashboardService::class);
-        if ($dashboard->campaniasDelCliente($clienteId) === []) {
+        $campanias = $dashboard->campaniasDelCliente($clienteId);
+        if ($campanias === []) {
             return Response::html('<h1>403 — No tenés campañas asignadas.</h1>', 403);
         }
 
@@ -44,6 +46,8 @@ final class ReporteController
             'titulo' => 'Generar reporte',
             'meses_disponibles' => $mesesDisponibles,
             'periodo' => $periodo,
+            'seleccion' => SeleccionCampanias::desdeRequest($request, array_map('intval', array_column($campanias, 'id'))),
+            'campanias_opciones' => SeleccionCampanias::opciones($campanias),
         ]));
     }
 
@@ -54,11 +58,13 @@ final class ReporteController
         $clienteId = (int) $usuario->clienteId;
 
         $dashboard = $this->container->get(DashboardService::class);
-        if ($dashboard->campaniasDelCliente($clienteId) === []) {
+        $campanias = $dashboard->campaniasDelCliente($clienteId);
+        if ($campanias === []) {
             return Response::html('<h1>403 — No tenés campañas asignadas.</h1>', 403);
         }
 
         $periodo = PeriodoReporte::desdeRequest($request, $dashboard->mesesConDatosDelCliente($clienteId));
+        $seleccion = SeleccionCampanias::desdeRequest($request, array_map('intval', array_column($campanias, 'id')));
         [$desde, $hasta] = [$periodo->desde, $periodo->hasta];
 
         $comentarios = trim((string) $request->input('comentarios', ''));
@@ -70,12 +76,12 @@ final class ReporteController
 
         $pdf = $this->container->get(ReportePdfService::class)
             ->generar($clienteId, $desde, $hasta, $usuario->id, $secciones,
-                $comentarios !== '' ? $comentarios : null, $marcaDeAgua);
+                $comentarios !== '' ? $comentarios : null, $marcaDeAgua, $seleccion->filtro());
 
         $this->container->get(AuditService::class)->registrar(
             'pdf.generado', $usuario, $request->ip, $request->userAgent,
             'reporte_pdf', (string) ($pdf['nombre'] ?? ''),
-            ['rango' => "{$desde} a {$hasta}", 'tamanio' => $pdf['tamanio'] ?? 0]
+            ['rango' => "{$desde} a {$hasta}", 'tamanio' => $pdf['tamanio'] ?? 0, 'campanias' => $seleccion->filtro()]
         );
 
         return Response::pdf($pdf);

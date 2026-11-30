@@ -4,19 +4,22 @@ declare(strict_types=1);
 
 namespace MisterCo\Reports\Services;
 
+use MisterCo\Reports\Domain\EtiquetasTiktok;
 use MisterCo\Reports\Domain\ObjetivoCampania;
 use MisterCo\Reports\Domain\PeriodoReporte;
 use MisterCo\Reports\Repositories\EntidadesMetaRepository;
 use MisterCo\Reports\Repositories\GoogleAdsRepository;
+use MisterCo\Reports\Repositories\TiktokAdsRepository;
 
 /**
- * Reporte comparativo: dos "lados", cada uno una campaña (Meta o Google Ads)
+ * Reporte comparativo: dos "lados", cada uno una campaña (Meta, Google Ads o TikTok Ads)
  * en un rango de fechas. Sirve tanto para la misma campaña en dos períodos
  * como para dos campañas distintas.
  *
  * Los totales salen de las mismas consultas que el detalle de campaña
- * (DashboardService / GoogleAdsRepository), así los números coinciden.
- * Las campañas se identifican con una clave "meta:{id}" o "gads:{id}" y solo
+ * (DashboardService / GoogleAdsRepository / TiktokAdsRepository), así los
+ * números coinciden. Las campañas se identifican con una clave "meta:{id}",
+ * "gads:{id}" o "tiktok:{id}" y solo
  * se aceptan las asignadas al cliente.
  */
 final class ComparativoService
@@ -41,6 +44,7 @@ final class ComparativoService
         private readonly DashboardService $dashboard,
         private readonly EntidadesMetaRepository $entidades,
         private readonly GoogleAdsRepository $googleAds,
+        private readonly TiktokAdsRepository $tiktok,
     ) {
     }
 
@@ -63,6 +67,13 @@ final class ComparativoService
             $clave = 'gads:' . (int) $c['id'];
             $opciones[$clave] = [
                 'clave' => $clave, 'nombre' => (string) $c['campania'], 'plataforma' => 'Google Ads',
+                'cuenta' => (string) $c['cuenta_nombre'], 'moneda' => (string) ($c['moneda'] ?? ''),
+            ];
+        }
+        foreach ($this->tiktok->campaniasDelCliente($clienteId) as $c) {
+            $clave = 'tiktok:' . (int) $c['id'];
+            $opciones[$clave] = [
+                'clave' => $clave, 'nombre' => (string) $c['campania'], 'plataforma' => 'TikTok Ads',
                 'cuenta' => (string) $c['cuenta_nombre'], 'moneda' => (string) ($c['moneda'] ?? ''),
             ];
         }
@@ -90,7 +101,7 @@ final class ComparativoService
         foreach (self::METRICAS as $clave => [$etiqueta, $formato, $menorEsMejor]) {
             $va = $a['metricas'][$clave];
             $vb = $b['metricas'][$clave];
-            // Alcance solo existe en Meta: si un lado no lo tiene, no se compara.
+            // Alcance existe en Meta y TikTok, no en Google Ads: si un lado no lo tiene, no se compara.
             if ($clave === 'alcance' && ($va === null || $vb === null)) {
                 continue;
             }
@@ -165,6 +176,27 @@ final class ComparativoService
                 'costo_por_resultado' => self::nullableFloat($t['costo_por_resultado']),
             ];
             $serie = $this->dashboard->evolucionDiariaCampania($clienteId, $id, $periodo->desde, $periodo->hasta);
+        } elseif ($plataforma === 'tiktok') {
+            $t = $this->tiktok->totales($clienteId, $periodo->desde, $periodo->hasta, $id);
+            $campania = $this->tiktok->campaniaDelCliente($clienteId, $id);
+            $resultado = EtiquetasTiktok::resultado($campania['objetivo'] ?? null);
+            $cantidad = (float) ($t[$resultado['metrica']] ?? 0);
+            $label = $resultado['plural'];
+            $metricas = [
+                'gasto' => $t['gasto'],
+                'impresiones' => (float) $t['impresiones'],
+                'alcance' => (float) $t['alcance'],
+                'clicks' => (float) $t['clicks'],
+                'ctr' => $t['ctr'],
+                'cpc' => $t['cpc'],
+                'cpm' => $t['cpm'],
+                'resultados' => $cantidad,
+                'costo_por_resultado' => $cantidad > 0 ? $t['gasto'] / $cantidad : null,
+            ];
+            $serie = array_map(
+                static fn ($f) => ['fecha' => $f['fecha'], 'gasto' => $f['gasto'], 'resultados' => $f[$resultado['metrica']] ?? 0],
+                $this->tiktok->evolucionDiaria($clienteId, $periodo->desde, $periodo->hasta, $id)
+            );
         } else {
             $t = $this->googleAds->totalesCampania($clienteId, $id, $periodo->desde, $periodo->hasta);
             $label = 'Conversiones';

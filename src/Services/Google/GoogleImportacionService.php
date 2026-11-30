@@ -79,7 +79,7 @@ final class GoogleImportacionService
     /**
      * Importa campañas + métricas diarias por campaña de una cuenta de Google Ads.
      *
-     * @return array{importacion_id:int, campanias:int, filas:int}
+     * @return array{importacion_id:int, campanias:int, grupos:int, anuncios:int, filas:int}
      */
     public function importarAds(int $cuentaId, string $desde, string $hasta, int $usuarioId): array
     {
@@ -132,18 +132,134 @@ final class GoogleImportacionService
             }
 
             $this->adsRepo->reemplazarMetricas($cuentaId, $desde, $hasta, $filas);
+
+            // 3) Grupos de anuncios y anuncios. Si falla (permisos, tipo de
+            // campaña sin grupos) la campaña igual queda importada: se avisa.
+            $avisos = [];
+            $detalle = ['grupos' => 0, 'anuncios' => 0, 'filas' => 0];
+            try {
+                $detalle = $this->importarDetalleAds($cliente, $customerId, $login, $cuentaId, $desde, $hasta, $idsInternos);
+            } catch (GoogleApiException $e) {
+                $avisos[] = 'No se pudieron importar los grupos de anuncios y anuncios: ' . $e->getMessage();
+            }
             $this->adsRepo->marcarSincronizada($cuentaId);
 
-            $aviso = $filas === [] && $idsInternos !== []
-                ? "Google Ads no devolvió métricas para {$desde} → {$hasta}: las campañas no tuvieron actividad en ese rango."
-                : null;
-            $this->importacionRepo->marcarCompletada($importacionId, count($idsInternos), count($filas), $aviso);
+            if ($filas === [] && $idsInternos !== []) {
+                $avisos[] = "Google Ads no devolvió métricas para {$desde} → {$hasta}: las campañas no tuvieron actividad en ese rango.";
+            }
+            $this->importacionRepo->marcarCompletada(
+                $importacionId,
+                count($idsInternos) + $detalle['grupos'] + $detalle['anuncios'],
+                count($filas) + $detalle['filas'],
+                $avisos === [] ? null : implode(' ', $avisos)
+            );
         } catch (Throwable $e) {
             $this->importacionRepo->marcarFallida($importacionId, $e->getMessage());
             throw $e;
         }
 
-        return ['importacion_id' => $importacionId, 'campanias' => count($idsInternos), 'filas' => count($filas)];
+        return [
+            'importacion_id' => $importacionId,
+            'campanias' => count($idsInternos),
+            'grupos' => $detalle['grupos'],
+            'anuncios' => $detalle['anuncios'],
+            'filas' => count($filas) + $detalle['filas'],
+        ];
+    }
+
+    /**
+     * Métricas diarias por grupo de anuncios y por anuncio, con sus datos
+     * (nombre, tipo, estado, títulos y descripciones). Solo trae lo que tuvo
+     * actividad en el rango: Google omite los días sin métricas.
+     *
+     * @param array<string, int> $campanias google campaign id => id interno
+     * @return array{grupos:int, anuncios:int, filas:int}
+     * @throws GoogleApiException
+     */
+    private function importarDetalleAds(GoogleApiClient $cliente, string $customerId, ?string $login, int $cuentaId, string $desde, string $hasta, array $campanias): array
+    {
+        $metricas = 'metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value';
+        $rango = sprintf("segments.date BETWEEN '%s' AND '%s'", $desde, $hasta);
+
+        $grupos = [];
+        $filasGrupos = [];
+        $gaqlGrupos = "SELECT campaign.id, ad_group.id, ad_group.name, ad_group.status, ad_group.type, segments.date, {$metricas}
+                         FROM ad_group WHERE {$rango}";
+        foreach ($cliente->adsBuscar($customerId, $gaqlGrupos, $login) as $fila) {
+            $campaniaId = $campanias[(string) ($fila['campaign']['id'] ?? '')] ?? null;
+            if ($campaniaId === null) {
+                continue;
+            }
+            $g = $fila['adGroup'];
+            $googleId = (string) $g['id'];
+            $grupos[$googleId] ??= $this->adsRepo->upsertGrupo(
+                $campaniaId, $googleId, (string) ($g['name'] ?? $googleId),
+                isset($g['status']) ? (string) $g['status'] : null, isset($g['type']) ? (string) $g['type'] : null,
+            );
+            $filasGrupos[] = ['id' => $grupos[$googleId], 'fecha' => (string) $fila['segments']['date']] + $this->metricasAds($fila);
+        }
+
+        $anuncios = [];
+        $filasAnuncios = [];
+        $gaqlAnuncios = "SELECT ad_group.id, ad_group_ad.ad.id, ad_group_ad.ad.name, ad_group_ad.ad.type, ad_group_ad.status,
+                                ad_group_ad.ad.final_urls,
+                                ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions,
+                                ad_group_ad.ad.responsive_display_ad.headlines, ad_group_ad.ad.responsive_display_ad.long_headline,
+                                ad_group_ad.ad.responsive_display_ad.descriptions,
+                                segments.date, {$metricas}
+                           FROM ad_group_ad WHERE {$rango}";
+        foreach ($cliente->adsBuscar($customerId, $gaqlAnuncios, $login) as $fila) {
+            $grupoId = $grupos[(string) ($fila['adGroup']['id'] ?? '')] ?? null;
+            if ($grupoId === null) {
+                continue;
+            }
+            $ad = $fila['adGroupAd']['ad'] ?? [];
+            $clave = $grupoId . ':' . (string) ($ad['id'] ?? '');
+            if (!isset($anuncios[$clave])) {
+                $rsa = $ad['responsiveSearchAd'] ?? [];
+                $rda = $ad['responsiveDisplayAd'] ?? [];
+                $textos = static fn (array $assets): array => array_values(array_filter(array_map(
+                    static fn ($a) => trim((string) ($a['text'] ?? '')), $assets
+                )));
+                $titulos = $textos(array_merge($rsa['headlines'] ?? [], isset($rda['longHeadline']) ? [$rda['longHeadline']] : [], $rda['headlines'] ?? []));
+                $anuncios[$clave] = $this->adsRepo->upsertAnuncio(
+                    $grupoId,
+                    (string) ($ad['id'] ?? ''),
+                    isset($ad['name']) && $ad['name'] !== '' ? (string) $ad['name'] : null,
+                    isset($ad['type']) ? (string) $ad['type'] : null,
+                    isset($fila['adGroupAd']['status']) ? (string) $fila['adGroupAd']['status'] : null,
+                    $titulos,
+                    $textos(array_merge($rsa['descriptions'] ?? [], $rda['descriptions'] ?? [])),
+                    isset($ad['finalUrls'][0]) ? (string) $ad['finalUrls'][0] : null,
+                );
+            }
+            $filasAnuncios[] = ['id' => $anuncios[$clave], 'fecha' => (string) $fila['segments']['date']] + $this->metricasAds($fila);
+        }
+
+        $this->adsRepo->reemplazarMetricasDetalle('grupo', $cuentaId, $desde, $hasta, $filasGrupos);
+        $this->adsRepo->reemplazarMetricasDetalle('anuncio', $cuentaId, $desde, $hasta, $filasAnuncios);
+
+        return ['grupos' => count($grupos), 'anuncios' => count($anuncios), 'filas' => count($filasGrupos) + count($filasAnuncios)];
+    }
+
+    /**
+     * Métricas de una fila de Google Ads. Los valores en 0 vienen omitidos en
+     * el JSON (defaults de proto3).
+     *
+     * @param array<string, mixed> $fila
+     * @return array{gasto:float, impresiones:int, clicks:int, conversiones:float, valor_conversiones:float}
+     */
+    private function metricasAds(array $fila): array
+    {
+        $m = $fila['metrics'] ?? [];
+
+        return [
+            'gasto' => ((int) ($m['costMicros'] ?? 0)) / 1_000_000,
+            'impresiones' => (int) ($m['impressions'] ?? 0),
+            'clicks' => (int) ($m['clicks'] ?? 0),
+            'conversiones' => (float) ($m['conversions'] ?? 0),
+            'valor_conversiones' => (float) ($m['conversionsValue'] ?? 0),
+        ];
     }
 
     /**

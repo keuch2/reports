@@ -9,6 +9,7 @@ use MisterCo\Reports\Core\Request;
 use MisterCo\Reports\Core\Response;
 use MisterCo\Reports\Core\View;
 use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Domain\SeleccionCampanias;
 use MisterCo\Reports\Domain\Usuario;
 use MisterCo\Reports\Repositories\ClienteRepository;
 use MisterCo\Reports\Repositories\EntidadesMetaRepository;
@@ -39,7 +40,9 @@ final class ReporteClienteController
         }
         $clienteId = (int) $cliente['id'];
 
-        $mesesDisponibles = $this->container->get(DashboardService::class)->mesesConDatosDelCliente($clienteId);
+        $dashboard = $this->container->get(DashboardService::class);
+        $mesesDisponibles = $dashboard->mesesConDatosDelCliente($clienteId);
+        $campanias = $dashboard->campaniasDelCliente($clienteId);
 
         return Response::html($this->container->get(View::class)->render('admin/preview_reporte', [
             'usuario' => $request->attributes['usuario'],
@@ -47,6 +50,8 @@ final class ReporteClienteController
             'cliente' => $cliente,
             'meses_disponibles' => $mesesDisponibles,
             'periodo' => PeriodoReporte::desdeRequest($request, $mesesDisponibles),
+            'seleccion' => SeleccionCampanias::desdeRequest($request, array_map('intval', array_column($campanias, 'id'))),
+            'campanias_opciones' => SeleccionCampanias::opciones($campanias),
         ]));
     }
 
@@ -60,9 +65,11 @@ final class ReporteClienteController
         /** @var Usuario $usuario */
         $usuario = $request->attributes['usuario'];
 
-        $periodo = PeriodoReporte::desdeRequest(
+        $dashboard = $this->container->get(DashboardService::class);
+        $periodo = PeriodoReporte::desdeRequest($request, $dashboard->mesesConDatosDelCliente($clienteId));
+        $seleccion = SeleccionCampanias::desdeRequest(
             $request,
-            $this->container->get(DashboardService::class)->mesesConDatosDelCliente($clienteId)
+            array_map('intval', array_column($dashboard->campaniasDelCliente($clienteId), 'id'))
         );
         [$desde, $hasta] = [$periodo->desde, $periodo->hasta];
 
@@ -74,12 +81,12 @@ final class ReporteClienteController
 
         $pdf = $this->container->get(ReportePdfService::class)
             ->generar($clienteId, $desde, $hasta, $usuario->id, $secciones,
-                $comentarios !== '' ? $comentarios : null, $marcaDeAgua);
+                $comentarios !== '' ? $comentarios : null, $marcaDeAgua, $seleccion->filtro());
 
         $this->container->get(AuditService::class)->registrar(
             'pdf.generado', $usuario, $request->ip, $request->userAgent,
             'reporte_pdf', (string) ($pdf['nombre'] ?? ''),
-            ['cliente_id' => $clienteId, 'rango' => "{$desde} a {$hasta}", 'tamanio' => $pdf['tamanio'] ?? 0]
+            ['cliente_id' => $clienteId, 'rango' => "{$desde} a {$hasta}", 'tamanio' => $pdf['tamanio'] ?? 0, 'campanias' => $seleccion->filtro()]
         );
 
         return Response::pdf($pdf);

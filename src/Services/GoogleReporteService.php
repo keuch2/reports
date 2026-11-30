@@ -42,18 +42,64 @@ final class GoogleReporteService
         return $this->gaRepo->mesesConDatos($clienteId);
     }
 
-    /** @return array<string, mixed> */
-    public function datosAds(int $clienteId, string $desde, string $hasta): array
+    /** @return list<array<string, mixed>> Campañas asignadas (para el selector de campañas). */
+    public function campaniasAds(int $clienteId): array
+    {
+        return $this->adsRepo->campaniasDelCliente($clienteId);
+    }
+
+    /**
+     * @param list<int>|null $soloCampanias Campañas elegidas (SeleccionCampanias::filtro()); null = todas.
+     * @return array<string, mixed>
+     */
+    public function datosAds(int $clienteId, string $desde, string $hasta, ?array $soloCampanias = null): array
     {
         $asignadas = $this->adsRepo->campaniasDelCliente($clienteId);
 
         return [
-            'campanias_asignadas_count' => count($asignadas),
+            'campanias_asignadas_count' => $soloCampanias === null ? count($asignadas) : count($soloCampanias),
             // Igual que en Meta: asumimos que las cuentas del cliente comparten moneda.
             'moneda' => (string) ($asignadas[0]['moneda'] ?? ''),
-            'totales' => $this->adsRepo->totales($clienteId, $desde, $hasta),
-            'campanias' => $this->adsRepo->porCampania($clienteId, $desde, $hasta),
-            'evolucion' => $this->adsRepo->evolucionDiaria($clienteId, $desde, $hasta),
+            'totales' => $this->adsRepo->totales($clienteId, $desde, $hasta, $soloCampanias),
+            'campanias' => $this->adsRepo->porCampania($clienteId, $desde, $hasta, $soloCampanias),
+            'evolucion' => $this->adsRepo->evolucionDiaria($clienteId, $desde, $hasta, $soloCampanias),
+        ];
+    }
+
+    /**
+     * Detalle de una campaña de Google Ads asignada: totales, serie diaria,
+     * grupos de anuncios y anuncios. null si la campaña no es del cliente.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function datosCampaniaAds(int $clienteId, int $campaniaId, string $desde, string $hasta): ?array
+    {
+        $campania = $this->adsRepo->campaniaDelCliente($clienteId, $campaniaId);
+        if ($campania === null) {
+            return null;
+        }
+
+        return [
+            'campania' => $campania,
+            'moneda' => (string) ($campania['moneda'] ?? ''),
+            'totales' => $this->adsRepo->totalesCampania($clienteId, $campaniaId, $desde, $hasta),
+            'evolucion' => $this->adsRepo->evolucionCampania($clienteId, $campaniaId, $desde, $hasta),
+            'grupos' => $this->adsRepo->porGrupo($clienteId, $desde, $hasta, $campaniaId),
+            'anuncios' => $this->adsRepo->porAnuncio($clienteId, $desde, $hasta, $campaniaId),
+        ];
+    }
+
+    /**
+     * Grupos de anuncios y anuncios de todas las campañas asignadas, para el PDF.
+     *
+     * @param list<int>|null $soloCampanias
+     * @return array{grupos: list<array<string,mixed>>, anuncios: list<array<string,mixed>>}
+     */
+    public function detalleAds(int $clienteId, string $desde, string $hasta, ?array $soloCampanias = null): array
+    {
+        return [
+            'grupos' => $this->adsRepo->porGrupo($clienteId, $desde, $hasta, null, $soloCampanias),
+            'anuncios' => $this->adsRepo->porAnuncio($clienteId, $desde, $hasta, null, $soloCampanias),
         ];
     }
 

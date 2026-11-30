@@ -195,7 +195,8 @@ final class GoogleConexionController
         try {
             if ($fuente === 'ads') {
                 $r = $service->importarAds($id, $desde, $hasta, $usuario->id);
-                $msg = sprintf('Importación Google Ads #%d completada: %d campañas, %d filas diarias.', $r['importacion_id'], $r['campanias'], $r['filas']);
+                $msg = sprintf('Importación Google Ads #%d completada: %d campañas, %d grupos de anuncios, %d anuncios y %d filas diarias.',
+                    $r['importacion_id'], $r['campanias'], $r['grupos'], $r['anuncios'], $r['filas']);
             } else {
                 $r = $service->importarAnalytics($id, $desde, $hasta, $usuario->id);
                 $msg = sprintf('Importación Google Analytics #%d completada: %d días, %d filas por canal.', $r['importacion_id'], $r['dias'], $r['filas_canal']);

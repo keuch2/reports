@@ -8,6 +8,8 @@
 /** @var array<string,mixed> $totales */
 /** @var list<array<string,mixed>> $campanias */
 /** @var list<array<string,mixed>> $evolucion */
+/** @var list<array<string,mixed>> $grupos Grupos de anuncios con actividad (GoogleReporteService::detalleAds). */
+/** @var list<array<string,mixed>> $anuncios */
 /** @var string|null $comentarios */
 /** @var string $generado_en */
 
@@ -26,7 +28,8 @@ $conMoneda = static fn ($v) => $v === null ? '—' : $mon . ' ' . $fmtMoneda($v)
 <?= $view->renderPartial('pdf/portada', [
     'cliente' => $cliente,
     'subtitulo' => 'Reporte Google Ads',
-    'detalle' => $campanias_asignadas_count . ' campaña' . ($campanias_asignadas_count === 1 ? '' : 's') . ' asignada' . ($campanias_asignadas_count === 1 ? '' : 's'),
+    'detalle' => $campanias_asignadas_count . ' campaña' . ($campanias_asignadas_count === 1 ? '' : 's')
+        . (!empty($seleccionadas) ? ' seleccionada' : ' asignada') . ($campanias_asignadas_count === 1 ? '' : 's'),
     'desde' => $desde,
     'hasta' => $hasta,
     'generado_en' => $generado_en,
@@ -92,6 +95,70 @@ $conMoneda = static fn ($v) => $v === null ? '—' : $mon . ' ' . $fmtMoneda($v)
         <?php endforeach; ?>
         </tbody>
     </table>
+<?php endif; ?>
+
+<?php
+$grupos = $grupos ?? [];
+$anunciosPorGrupo = [];
+foreach ($anuncios ?? [] as $a) {
+    $anunciosPorGrupo[(int) $a['grupo_id']][] = $a;
+}
+$gruposPorCampania = [];
+foreach ($grupos as $g) {
+    $gruposPorCampania[(string) $g['campania']][] = $g;
+}
+$tituloAnuncio = static fn (array $a): string => $a['titulos'] !== []
+    ? implode(' | ', array_slice($a['titulos'], 0, 3))
+    : ((string) ($a['nombre'] ?? '') !== '' ? (string) $a['nombre'] : 'Anuncio ' . EtiquetasGoogle::tipoAnuncio($a['tipo']));
+?>
+<?php if ($gruposPorCampania !== []): ?>
+<h2>Grupos de anuncios y anuncios</h2>
+<?php foreach ($gruposPorCampania as $nombreCampania => $gruposCampania): ?>
+    <h3><?= $view->e($nombreCampania) ?></h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Grupo / anuncio</th>
+                <th class="num">Inversión</th>
+                <th class="num">Impr.</th>
+                <th class="num">Clics</th>
+                <th class="num">CTR</th>
+                <th class="num">CPC</th>
+                <th class="num">Conv.</th>
+                <th class="num">Costo/conv.</th>
+            </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($gruposCampania as $g): ?>
+            <tr style="background:#f3f4fa">
+                <td><strong><?= $view->e((string) $g['grupo']) ?></strong></td>
+                <td class="num"><strong><?= $view->e($conMoneda($g['gasto'])) ?></strong></td>
+                <td class="num"><?= $fmtNum($g['impresiones']) ?></td>
+                <td class="num"><?= $fmtNum($g['clicks']) ?></td>
+                <td class="num"><?= $fmtPct($g['ctr']) ?></td>
+                <td class="num"><?= $view->e($conMoneda($g['cpc'])) ?></td>
+                <td class="num"><?= $g['conversiones'] > 0 ? $fmtDec($g['conversiones']) : '—' ?></td>
+                <td class="num"><?= $view->e($conMoneda($g['costo_por_conversion'])) ?></td>
+            </tr>
+            <?php foreach ($anunciosPorGrupo[(int) $g['grupo_id']] ?? [] as $a): ?>
+                <tr>
+                    <td style="padding-left:6mm">
+                        <?= $view->e(mb_strimwidth($tituloAnuncio($a), 0, 110, '…')) ?>
+                        <br><span class="muted"><?= $view->e(EtiquetasGoogle::tipoAnuncio($a['tipo'])) ?></span>
+                    </td>
+                    <td class="num"><?= $view->e($conMoneda($a['gasto'])) ?></td>
+                    <td class="num"><?= $fmtNum($a['impresiones']) ?></td>
+                    <td class="num"><?= $fmtNum($a['clicks']) ?></td>
+                    <td class="num"><?= $fmtPct($a['ctr']) ?></td>
+                    <td class="num"><?= $view->e($conMoneda($a['cpc'])) ?></td>
+                    <td class="num"><?= $a['conversiones'] > 0 ? $fmtDec($a['conversiones']) : '—' ?></td>
+                    <td class="num"><?= $view->e($conMoneda($a['costo_por_conversion'])) ?></td>
+                </tr>
+            <?php endforeach; ?>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+<?php endforeach; ?>
 <?php endif; ?>
 
 <h2>Evolución diaria</h2>

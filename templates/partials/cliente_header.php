@@ -7,13 +7,13 @@
  *
  * @var \MisterCo\Reports\Core\View $view
  * @var \MisterCo\Reports\Domain\Usuario $usuario
- * @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool}|null $fuentes_cliente Compartido por ClienteMiddleware.
+ * @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool, tiktok: bool}|null $fuentes_cliente Compartido por ClienteMiddleware.
  * @var list<array<string,mixed>>|null $campanias_menu Compartido por ClienteMiddleware.
- * @var string|null $seccion meta | comparar | preferencias | google_ads | analytics | redes | perfil
+ * @var string|null $seccion meta | comparar | preferencias | google_ads | analytics | redes | tiktok | perfil
  * @var int|null $campania_activa
  */
 
-$fuentes = $fuentes_cliente ?? ['meta' => true, 'google_ads' => false, 'analytics' => false, 'redes' => false];
+$fuentes = ($fuentes_cliente ?? []) + ['meta' => true, 'google_ads' => false, 'analytics' => false, 'redes' => false, 'tiktok' => false];
 $seccion = $seccion ?? 'meta';
 $campaniaActiva = (int) ($campania_activa ?? 0);
 $enMeta = in_array($seccion, ['meta', 'comparar', 'preferencias'], true);
@@ -21,6 +21,7 @@ $enMeta = in_array($seccion, ['meta', 'comparar', 'preferencias'], true);
 $fuentesRiel = [
     'meta' => ['Meta Ads', '/cliente', 'meta'],
     'google_ads' => ['Google Ads', '/cliente/google-ads', 'google-ads'],
+    'tiktok' => ['TikTok Ads', '/cliente/tiktok-ads', 'tiktok'],
     'analytics' => ['Analytics', '/cliente/analytics', 'analytics'],
     'redes' => ['Redes', '/cliente/redes', 'redes'],
 ];

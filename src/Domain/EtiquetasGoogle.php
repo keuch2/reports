@@ -23,6 +23,33 @@ final class EtiquetasGoogle
         'HOTEL' => 'Hoteles',
     ];
 
+    private const TIPOS_ANUNCIO = [
+        'RESPONSIVE_SEARCH_AD' => 'Búsqueda adaptable',
+        'EXPANDED_TEXT_AD' => 'Texto expandido',
+        'RESPONSIVE_DISPLAY_AD' => 'Display adaptable',
+        'IMAGE_AD' => 'Imagen',
+        'VIDEO_AD' => 'Video',
+        'VIDEO_RESPONSIVE_AD' => 'Video adaptable',
+        'DEMAND_GEN_MULTI_ASSET_AD' => 'Demand Gen (imágenes)',
+        'DEMAND_GEN_VIDEO_RESPONSIVE_AD' => 'Demand Gen (video)',
+        'DEMAND_GEN_CAROUSEL_AD' => 'Demand Gen (carrusel)',
+        'SHOPPING_PRODUCT_AD' => 'Shopping',
+        'APP_AD' => 'Aplicación',
+        'CALL_AD' => 'Llamada',
+    ];
+
+    private const TIPOS_GRUPO = [
+        'SEARCH_STANDARD' => 'Búsqueda',
+        'SEARCH_DYNAMIC_ADS' => 'Búsqueda dinámica',
+        'DISPLAY_STANDARD' => 'Display',
+        'SHOPPING_PRODUCT_ADS' => 'Shopping',
+        'VIDEO_RESPONSIVE' => 'Video',
+        'VIDEO_TRUE_VIEW_IN_STREAM' => 'Video in-stream',
+        'VIDEO_BUMPER' => 'Video bumper',
+        'VIDEO_NON_SKIPPABLE_IN_STREAM' => 'Video no omitible',
+        'VIDEO_EFFICIENT_REACH' => 'Video alcance eficiente',
+    ];
+
     private const ESTADOS_CAMPANIA = [
         'ENABLED' => 'Activa',
         'PAUSED' => 'Pausada',
@@ -59,6 +86,29 @@ final class EtiquetasGoogle
     public static function estadoCampania(?string $estado): string
     {
         return self::ESTADOS_CAMPANIA[(string) $estado] ?? ($estado ?? '—');
+    }
+
+    public static function tipoAnuncio(?string $tipo): string
+    {
+        return self::TIPOS_ANUNCIO[(string) $tipo] ?? self::humanizar($tipo);
+    }
+
+    public static function tipoGrupo(?string $tipo): string
+    {
+        return self::TIPOS_GRUPO[(string) $tipo] ?? self::humanizar($tipo);
+    }
+
+    /** Estado de grupo o anuncio: mismos valores que la campaña (ENABLED, PAUSED, REMOVED). */
+    public static function estado(?string $estado): string
+    {
+        return self::estadoCampania($estado);
+    }
+
+    private static function humanizar(?string $valor): string
+    {
+        return $valor !== null && $valor !== '' && $valor !== 'UNSPECIFIED' && $valor !== 'UNKNOWN'
+            ? ucfirst(strtolower(str_replace('_', ' ', $valor)))
+            : '—';
     }
 
     public static function canal(string $canal): string

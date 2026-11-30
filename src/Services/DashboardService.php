@@ -62,9 +62,9 @@ final class DashboardService
      *
      * @return array<string, float|int|null>
      */
-    public function totalesGlobales(int $clienteId, string $desde, string $hasta): array
+    public function totalesGlobales(int $clienteId, string $desde, string $hasta, ?array $soloCampanias = null): array
     {
-        $idsCampanias = $this->idsCampaniasAsignadas($clienteId);
+        $idsCampanias = $this->idsCampaniasAsignadas($clienteId, $soloCampanias);
         if ($idsCampanias === []) {
             return $this->cerosTotal();
         }
@@ -108,9 +108,9 @@ final class DashboardService
      *
      * @return list<array{tipo:string, cantidad:int, gasto:float, costo:?float}>
      */
-    public function resultadosPorTipoGlobal(int $clienteId, string $desde, string $hasta): array
+    public function resultadosPorTipoGlobal(int $clienteId, string $desde, string $hasta, ?array $soloCampanias = null): array
     {
-        $idsCampanias = $this->idsCampaniasAsignadas($clienteId);
+        $idsCampanias = $this->idsCampaniasAsignadas($clienteId, $soloCampanias);
         if ($idsCampanias === []) {
             return [];
         }
@@ -226,9 +226,9 @@ final class DashboardService
      *
      * @return list<array<string,mixed>>
      */
-    public function porCampania(int $clienteId, string $desde, string $hasta): array
+    public function porCampania(int $clienteId, string $desde, string $hasta, ?array $soloCampanias = null): array
     {
-        $idsCampanias = $this->idsCampaniasAsignadas($clienteId);
+        $idsCampanias = $this->idsCampaniasAsignadas($clienteId, $soloCampanias);
         if ($idsCampanias === []) {
             return [];
         }
@@ -311,9 +311,9 @@ final class DashboardService
      *
      * @return list<array<string,mixed>>
      */
-    public function evolucionDiaria(int $clienteId, string $desde, string $hasta): array
+    public function evolucionDiaria(int $clienteId, string $desde, string $hasta, ?array $soloCampanias = null): array
     {
-        $idsCampanias = $this->idsCampaniasAsignadas($clienteId);
+        $idsCampanias = $this->idsCampaniasAsignadas($clienteId, $soloCampanias);
         if ($idsCampanias === []) {
             return [];
         }
@@ -367,22 +367,22 @@ final class DashboardService
      *     resultados_anterior: array<string, array{tipo:string, cantidad:int, gasto:float, costo:?float}>,
      *     campanias: list<array<string,mixed>>, evolucion: list<array<string,mixed>>}
      */
-    public function resumenMeta(int $clienteId, PeriodoReporte $periodo): array
+    public function resumenMeta(int $clienteId, PeriodoReporte $periodo, ?array $soloCampanias = null): array
     {
         [$desdeAnterior, $hastaAnterior] = $periodo->rangoAnterior();
 
         $resultadosAnterior = [];
-        foreach ($this->resultadosPorTipoGlobal($clienteId, $desdeAnterior, $hastaAnterior) as $r) {
+        foreach ($this->resultadosPorTipoGlobal($clienteId, $desdeAnterior, $hastaAnterior, $soloCampanias) as $r) {
             $resultadosAnterior[$r['tipo']] = $r;
         }
 
         return [
-            'totales' => $this->totalesGlobales($clienteId, $periodo->desde, $periodo->hasta),
-            'totales_anterior' => $this->totalesGlobales($clienteId, $desdeAnterior, $hastaAnterior),
-            'resultados_por_tipo' => $this->resultadosPorTipoGlobal($clienteId, $periodo->desde, $periodo->hasta),
+            'totales' => $this->totalesGlobales($clienteId, $periodo->desde, $periodo->hasta, $soloCampanias),
+            'totales_anterior' => $this->totalesGlobales($clienteId, $desdeAnterior, $hastaAnterior, $soloCampanias),
+            'resultados_por_tipo' => $this->resultadosPorTipoGlobal($clienteId, $periodo->desde, $periodo->hasta, $soloCampanias),
             'resultados_anterior' => $resultadosAnterior,
-            'campanias' => $this->porCampania($clienteId, $periodo->desde, $periodo->hasta),
-            'evolucion' => $this->evolucionDiaria($clienteId, $periodo->desde, $periodo->hasta),
+            'campanias' => $this->porCampania($clienteId, $periodo->desde, $periodo->hasta, $soloCampanias),
+            'evolucion' => $this->evolucionDiaria($clienteId, $periodo->desde, $periodo->hasta, $soloCampanias),
         ];
     }
 
@@ -727,15 +727,22 @@ final class DashboardService
 
     // ─── Helpers ───
 
-    /** @return list<int> */
-    private function idsCampaniasAsignadas(int $clienteId): array
+    /**
+     * Campañas asignadas al cliente; con `$soloCampanias`, solo las elegidas que
+     * además estén asignadas (nunca amplía lo que el cliente puede ver).
+     *
+     * @param list<int>|null $soloCampanias null = todas las asignadas.
+     * @return list<int>
+     */
+    private function idsCampaniasAsignadas(int $clienteId, ?array $soloCampanias = null): array
     {
         $rows = $this->db->select(
             'SELECT campania_id FROM permisos_cliente_campania WHERE cliente_id = :c',
             ['c' => $clienteId]
         );
+        $ids = array_map(static fn ($r) => (int) $r['campania_id'], $rows);
 
-        return array_map(static fn ($r) => (int) $r['campania_id'], $rows);
+        return $soloCampanias === null ? $ids : array_values(array_intersect($ids, $soloCampanias));
     }
 
     /**

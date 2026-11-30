@@ -14,6 +14,7 @@ use MisterCo\Reports\Controllers\Admin\PlantillaPdfController;
 use MisterCo\Reports\Controllers\Admin\PreviewClienteController;
 use MisterCo\Reports\Controllers\Admin\RedesSocialesController;
 use MisterCo\Reports\Controllers\Admin\ReporteClienteController;
+use MisterCo\Reports\Controllers\Admin\TiktokConexionController;
 use MisterCo\Reports\Controllers\Admin\UsuarioAdminController;
 use MisterCo\Reports\Controllers\AuthController;
 use MisterCo\Reports\Controllers\PerfilController;
@@ -78,6 +79,13 @@ return function (Router $router): void {
     $router->post('/admin/google/desconectar', [GoogleConexionController::class, 'desconectar'], $adminCsrf);
     $router->post('/admin/google/importar', [GoogleConexionController::class, 'importar'], $adminCsrf);
 
+    // TikTok Ads: conexión OAuth, sincronización de cuentas e importación por tramos.
+    $router->get('/admin/tiktok', [TiktokConexionController::class, 'mostrar'], $admin);
+    $router->get('/admin/tiktok/oauth/iniciar', [TiktokConexionController::class, 'oauthIniciar'], $admin);
+    $router->get('/admin/tiktok/oauth/callback', [TiktokConexionController::class, 'oauthCallback'], $admin);
+    $router->post('/admin/tiktok/sincronizar', [TiktokConexionController::class, 'sincronizar'], $adminCsrf);
+    $router->post('/admin/tiktok/desconectar', [TiktokConexionController::class, 'desconectar'], $adminCsrf);
+
     $router->get('/admin/importar', [ImportacionController::class, 'mostrar'], $admin);
     $router->get('/admin/importar/campanias', [ImportacionController::class, 'campaniasEnVivo'], $admin);
     $router->post('/admin/importar', [ImportacionController::class, 'ejecutar'], $adminCsrf);
@@ -86,6 +94,10 @@ return function (Router $router): void {
     $router->post('/admin/importar/redes/{id}/tramo', [RedesSocialesController::class, 'tramo'], $adminCsrf);
     $router->post('/admin/importar/redes/{id}/finalizar', [RedesSocialesController::class, 'finalizar'], $adminCsrf);
     $router->get('/admin/importar/google', [GoogleConexionController::class, 'mostrarImportar'], $admin);
+    $router->get('/admin/importar/tiktok', [TiktokConexionController::class, 'mostrarImportar'], $admin);
+    $router->post('/admin/importar/tiktok/iniciar', [TiktokConexionController::class, 'importarIniciar'], $adminCsrf);
+    $router->post('/admin/importar/tiktok/{id}/tramo', [TiktokConexionController::class, 'importarTramo'], $adminCsrf);
+    $router->post('/admin/importar/tiktok/{id}/finalizar', [TiktokConexionController::class, 'importarFinalizar'], $adminCsrf);
 
     $router->get('/admin/clientes', [AdminClienteController::class, 'listar'], $admin);
     $router->get('/admin/clientes/nuevo', [AdminClienteController::class, 'mostrarNuevo'], $admin);
@@ -99,6 +111,7 @@ return function (Router $router): void {
     $router->post('/admin/clientes/{id}/asignar-google-ads', [AdminClienteController::class, 'asignarGoogleAds'], $adminCsrf);
     $router->post('/admin/clientes/{id}/asignar-analytics', [AdminClienteController::class, 'asignarAnalytics'], $adminCsrf);
     $router->post('/admin/clientes/{id}/asignar-redes', [AdminClienteController::class, 'asignarRedes'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/asignar-tiktok', [AdminClienteController::class, 'asignarTiktok'], $adminCsrf);
 
     // Preview del dashboard del cliente desde sesión admin (mismos filtros y PDF que el cliente)
     $router->get('/admin/clientes/{id}/dashboard', [PreviewClienteController::class, 'dashboard'], $admin);
@@ -110,6 +123,7 @@ return function (Router $router): void {
     // Preview de Google Ads / Analytics del cliente (mismo controlador que el cliente)
     $router->get('/admin/clientes/{id}/google-ads', [ReporteFuenteController::class, 'adsDashboard'], $admin);
     $router->get('/admin/clientes/{id}/google-ads/reporte', [ReporteFuenteController::class, 'adsPrevia'], $admin);
+    $router->get('/admin/clientes/{id}/google-ads/campanias/{cid}', [ReporteFuenteController::class, 'adsCampania'], $admin);
     $router->post('/admin/clientes/{id}/google-ads/reporte.pdf', [ReporteFuenteController::class, 'adsPdf'], $adminCsrf);
     $router->get('/admin/clientes/{id}/analytics', [ReporteFuenteController::class, 'analyticsDashboard'], $admin);
     $router->get('/admin/clientes/{id}/analytics/reporte', [ReporteFuenteController::class, 'analyticsPrevia'], $admin);
@@ -117,6 +131,10 @@ return function (Router $router): void {
     $router->get('/admin/clientes/{id}/redes', [ReporteFuenteController::class, 'redesDashboard'], $admin);
     $router->get('/admin/clientes/{id}/redes/reporte', [ReporteFuenteController::class, 'redesPrevia'], $admin);
     $router->post('/admin/clientes/{id}/redes/reporte.pdf', [ReporteFuenteController::class, 'redesPdf'], $adminCsrf);
+    $router->get('/admin/clientes/{id}/tiktok-ads', [ReporteFuenteController::class, 'tiktokDashboard'], $admin);
+    $router->get('/admin/clientes/{id}/tiktok-ads/campanias/{cid}', [ReporteFuenteController::class, 'tiktokCampania'], $admin);
+    $router->get('/admin/clientes/{id}/tiktok-ads/reporte', [ReporteFuenteController::class, 'tiktokPrevia'], $admin);
+    $router->post('/admin/clientes/{id}/tiktok-ads/reporte.pdf', [ReporteFuenteController::class, 'tiktokPdf'], $adminCsrf);
 
     // Comparativo de campañas del cliente (mismo controlador que el cliente)
     $router->get('/admin/clientes/{id}/comparar', [ComparativoController::class, 'mostrar'], $admin);
@@ -125,6 +143,7 @@ return function (Router $router): void {
     // Permisos avanzados por cliente (anuncios + métricas; campañas se asignan en /admin/clientes/{id})
     $router->get('/admin/clientes/{id}/permisos', [PermisosController::class, 'mostrar'], $admin);
     $router->post('/admin/clientes/{id}/permisos/anuncios', [PermisosController::class, 'guardarAnuncios'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/permisos/anuncios-tiktok', [PermisosController::class, 'guardarAnunciosTiktok'], $adminCsrf);
     $router->post('/admin/clientes/{id}/permisos/metricas', [PermisosController::class, 'guardarMetricas'], $adminCsrf);
 
     // Plantillas PDF
@@ -170,6 +189,7 @@ return function (Router $router): void {
 
     $router->get('/cliente/google-ads', [ReporteFuenteController::class, 'adsDashboard'], $cliente);
     $router->get('/cliente/google-ads/reporte', [ReporteFuenteController::class, 'adsPrevia'], $cliente);
+    $router->get('/cliente/google-ads/campanias/{cid}', [ReporteFuenteController::class, 'adsCampania'], $cliente);
     $router->post('/cliente/google-ads/reporte.pdf', [ReporteFuenteController::class, 'adsPdf'], $clienteCsrf);
     $router->get('/cliente/analytics', [ReporteFuenteController::class, 'analyticsDashboard'], $cliente);
     $router->get('/cliente/analytics/reporte', [ReporteFuenteController::class, 'analyticsPrevia'], $cliente);
@@ -177,4 +197,8 @@ return function (Router $router): void {
     $router->get('/cliente/redes', [ReporteFuenteController::class, 'redesDashboard'], $cliente);
     $router->get('/cliente/redes/reporte', [ReporteFuenteController::class, 'redesPrevia'], $cliente);
     $router->post('/cliente/redes/reporte.pdf', [ReporteFuenteController::class, 'redesPdf'], $clienteCsrf);
+    $router->get('/cliente/tiktok-ads', [ReporteFuenteController::class, 'tiktokDashboard'], $cliente);
+    $router->get('/cliente/tiktok-ads/campanias/{cid}', [ReporteFuenteController::class, 'tiktokCampania'], $cliente);
+    $router->get('/cliente/tiktok-ads/reporte', [ReporteFuenteController::class, 'tiktokPrevia'], $cliente);
+    $router->post('/cliente/tiktok-ads/reporte.pdf', [ReporteFuenteController::class, 'tiktokPdf'], $clienteCsrf);
 };

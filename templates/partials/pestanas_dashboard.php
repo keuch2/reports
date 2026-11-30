@@ -8,10 +8,10 @@
  * hay pestañas); la vista previa del admin muestra lo mismo que el cliente.
  *
  * @var \MisterCo\Reports\Core\View $view
- * @var string $activa 'meta' | 'google_ads' | 'analytics' | 'redes'
+ * @var string $activa 'meta' | 'google_ads' | 'analytics' | 'redes' | 'tiktok'
  * @var bool $es_admin
  * @var int $cliente_id
- * @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool} $fuentes
+ * @var array{meta: bool, google_ads: bool, analytics: bool, redes: bool, tiktok: bool} $fuentes
  * @var \MisterCo\Reports\Domain\PeriodoReporte|null $periodo
  */
 
@@ -24,10 +24,11 @@ $base = $es_admin ? '/admin/clientes/' . $cliente_id : '/cliente';
 $pestanas = [
     'meta' => ['Meta Ads', $es_admin ? $base . '/dashboard' : $base],
     'google_ads' => ['Google Ads', $base . '/google-ads'],
+    'tiktok' => ['TikTok Ads', $base . '/tiktok-ads'],
     'analytics' => ['Google Analytics', $base . '/analytics'],
     'redes' => ['Facebook e Instagram', $base . '/redes'],
 ];
-$pestanas = array_filter($pestanas, static fn (string $clave): bool => $fuentes[$clave], ARRAY_FILTER_USE_KEY);
+$pestanas = array_filter($pestanas, static fn (string $clave): bool => !empty($fuentes[$clave]), ARRAY_FILTER_USE_KEY);
 if (count($pestanas) < 2) {
     return;
 }

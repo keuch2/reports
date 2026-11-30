@@ -16,6 +16,7 @@ use MisterCo\Reports\Repositories\EntidadesMetaRepository;
 use MisterCo\Reports\Repositories\GoogleAdsRepository;
 use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
 use MisterCo\Reports\Repositories\RedesSocialesRepository;
+use MisterCo\Reports\Repositories\TiktokAdsRepository;
 use MisterCo\Reports\Repositories\UsuarioRepository;
 use MisterCo\Reports\Services\AuditService;
 use MisterCo\Reports\Services\PasswordPolicyService;
@@ -126,6 +127,11 @@ final class ClienteController
             $googleAdsCuentas[] = ['cuenta' => $cuenta, 'campanias' => $googleAds->campaniasDeCuenta((int) $cuenta['id'])];
         }
         $analytics = $this->container->get(GoogleAnalyticsRepository::class);
+        $tiktok = $this->container->get(TiktokAdsRepository::class);
+        $tiktokCuentas = [];
+        foreach ($tiktok->listarCuentas() as $cuenta) {
+            $tiktokCuentas[] = ['cuenta' => $cuenta, 'campanias' => $tiktok->campaniasDeCuenta((int) $cuenta['id'])];
+        }
 
         return Response::html($view->render('admin/clientes_detalle', [
             'usuario' => $request->attributes['usuario'],
@@ -137,6 +143,8 @@ final class ClienteController
             'cuentas_con_campanias' => $cuentasConCampanias,
             'google_ads_cuentas' => $googleAdsCuentas,
             'google_ads_ids_asignadas' => $googleAds->idsAsignadas($id),
+            'tiktok_cuentas' => $tiktokCuentas,
+            'tiktok_ids_asignadas' => $tiktok->idsAsignadas($id),
             'ga4_propiedades' => $analytics->listarPropiedades(),
             'ga4_ids_asignadas' => $analytics->idsAsignadas($id),
             'redes_paginas' => $this->container->get(RedesSocialesRepository::class)->listarPaginas(),
@@ -184,8 +192,8 @@ final class ClienteController
     }
 
     /**
-     * JSON con el gasto y los resultados importados de cada campaña (Meta y
-     * Google Ads) en un rango. Lo usa la ficha del cliente para filtrar la
+     * JSON con el gasto y los resultados importados de cada campaña (Meta,
+     * Google Ads y TikTok Ads) en un rango. Lo usa la ficha del cliente para filtrar la
      * asignación por fecha sin recargar la página.
      */
     public function actividadCampanias(Request $request): Response
@@ -200,6 +208,7 @@ final class ClienteController
         return Response::json([
             'meta' => (object) $this->container->get(EntidadesMetaRepository::class)->actividadCampanias($desde, $hasta),
             'google_ads' => (object) $this->container->get(GoogleAdsRepository::class)->actividadCampanias($desde, $hasta),
+            'tiktok' => (object) $this->container->get(TiktokAdsRepository::class)->actividadCampanias($desde, $hasta),
         ]);
     }
 
@@ -218,6 +227,25 @@ final class ClienteController
             'cliente', (string) $clienteId, ['cantidad' => count($ids), 'campania_ids' => $ids]
         );
         $this->container->get(Session::class)->flash('success', count($ids) . ' campaña(s) de Google Ads asignada(s) al cliente.');
+
+        return Response::redirect('/admin/clientes/' . $clienteId);
+    }
+
+    /** Reemplaza el set de campañas de TikTok Ads asignadas al cliente. */
+    public function asignarTiktok(Request $request): Response
+    {
+        $ids = $this->idsDelPost($request, 'tiktok_campanias');
+        $clienteId = (int) ($request->attributes['id'] ?? 0);
+        if ($this->container->get(ClienteRepository::class)->buscarPorId($clienteId) === null) {
+            return Response::redirect('/admin/clientes');
+        }
+
+        $this->container->get(TiktokAdsRepository::class)->reemplazarAsignadas($clienteId, $ids);
+        $this->container->get(AuditService::class)->registrar(
+            'cliente.tiktok_asignadas', $request->attributes['usuario'], $request->ip, $request->userAgent,
+            'cliente', (string) $clienteId, ['cantidad' => count($ids), 'campania_ids' => $ids]
+        );
+        $this->container->get(Session::class)->flash('success', count($ids) . ' campaña(s) de TikTok Ads asignada(s) al cliente.');
 
         return Response::redirect('/admin/clientes/' . $clienteId);
     }

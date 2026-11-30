@@ -71,7 +71,7 @@ $colVisit = $sumColumna('visitas') > 0;
     <h1>Mister Co.</h1>
     <p class="sub">Reporte Meta Ads</p>
     <h2 style="border:none;margin-top:24pt;color:#1a1d24"><?= $view->e((string) $cliente['nombre_comercial']) ?></h2>
-    <p class="muted">Cuenta: <?= $view->e((string) $cuenta['nombre']) ?></p>
+    <p class="muted"><?= $view->e((string) $cuenta['nombre']) ?></p>
     <p class="rango"><strong>Del <?= $view->e($desde) ?> al <?= $view->e($hasta) ?></strong></p>
     <p class="muted" style="margin-top:60pt">Generado el <?= $view->e($generado_en) ?></p>
 </div>

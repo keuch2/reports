@@ -8,8 +8,10 @@
 /** @var string $seccion */
 /** @var list<string> $meses_disponibles */
 /** @var \MisterCo\Reports\Domain\PeriodoReporte $periodo */
+/** @var \MisterCo\Reports\Domain\SeleccionCampanias $seleccion */
+/** @var list<array{id:int, nombre:string, detalle:string}> $campanias_opciones */
 
-$volver = $view->url($base) . '?' . $periodo->query();
+$volver = $view->url($base) . '?' . $seleccion->conPeriodo($periodo);
 ?>
 <?= $view->renderPartial('partials/encabezado_cliente', [
     'usuario' => $usuario, 'cliente' => $cliente, 'es_admin' => $es_admin,
@@ -27,5 +29,7 @@ $volver = $view->url($base) . '?' . $periodo->query();
         'cancelar_url' => $volver,
         'periodo' => $periodo,
         'meses_disponibles' => $meses_disponibles,
+        'seleccion' => $seleccion,
+        'campanias_opciones' => $campanias_opciones,
     ]) ?>
 </section>

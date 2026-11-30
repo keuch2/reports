@@ -8,7 +8,14 @@
  * @var string $cancelar_url URL (ya resuelta) para volver al dashboard.
  * @var \MisterCo\Reports\Domain\PeriodoReporte $periodo
  * @var list<string> $meses_disponibles
+ * @var \MisterCo\Reports\Domain\SeleccionCampanias|null $seleccion Campañas elegidas en el dashboard (opcional).
+ * @var list<array{id:int, nombre:string}>|null $campanias_opciones Para mostrar los nombres de las elegidas.
  */
+
+$seleccion = $seleccion ?? null;
+$elegidas = $seleccion !== null && !$seleccion->esTodas()
+    ? array_values(array_filter($campanias_opciones ?? [], static fn (array $o): bool => $seleccion->incluye((int) $o['id'])))
+    : [];
 
 $mesesNombre = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 $formatMes = static function (string $yyyymm) use ($mesesNombre): string {
@@ -21,6 +28,13 @@ $formatMes = static function (string $yyyymm) use ($mesesNombre): string {
 <article class="card">
     <form method="POST" action="<?= $view->e($action) ?>" class="form-stack" data-reporte-form>
         <?= $view->csrfField() ?>
+        <?php if ($elegidas !== []): ?>
+            <input type="hidden" name="campanias" value="<?= $view->e(implode(',', $seleccion->ids)) ?>">
+            <div class="alert alert--success">
+                El PDF incluye solo <?= count($elegidas) === 1 ? 'la campaña elegida' : 'las ' . count($elegidas) . ' campañas elegidas' ?> en el dashboard:
+                <strong><?= $view->e(implode(', ', array_column($elegidas, 'nombre'))) ?></strong>.
+            </div>
+        <?php endif; ?>
 
         <?php if ($meses_disponibles !== []): ?>
             <label class="field">

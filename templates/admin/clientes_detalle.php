@@ -8,6 +8,8 @@
 /** @var list<array{cuenta:array<string,mixed>, campanias:list<array<string,mixed>>}> $cuentas_con_campanias */
 /** @var list<array{cuenta:array<string,mixed>, campanias:list<array<string,mixed>>}> $google_ads_cuentas */
 /** @var list<int> $google_ads_ids_asignadas */
+/** @var list<array{cuenta:array<string,mixed>, campanias:list<array<string,mixed>>}> $tiktok_cuentas */
+/** @var list<int> $tiktok_ids_asignadas */
 /** @var list<array<string,mixed>> $ga4_propiedades */
 /** @var list<int> $ga4_ids_asignadas */
 /** @var list<array<string,mixed>> $redes_paginas */
@@ -18,6 +20,7 @@
 
 $asignadasSet = array_flip($ids_asignadas);
 $googleAdsSet = array_flip($google_ads_ids_asignadas);
+$tiktokSet = array_flip($tiktok_ids_asignadas);
 $ga4Set = array_flip($ga4_ids_asignadas);
 $paginasSet = array_flip($redes_paginas_asignadas);
 $instagramSet = array_flip($redes_instagram_asignadas);
@@ -41,6 +44,9 @@ $instagramSet = array_flip($redes_instagram_asignadas);
             </a>
             <?php if ($google_ads_ids_asignadas !== []): ?>
                 <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/google-ads') ?>" class="btn btn--secondary">Google Ads</a>
+            <?php endif; ?>
+            <?php if ($tiktok_ids_asignadas !== []): ?>
+                <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/tiktok-ads') ?>" class="btn btn--secondary">TikTok Ads</a>
             <?php endif; ?>
             <?php if ($ga4_ids_asignadas !== []): ?>
                 <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/analytics') ?>" class="btn btn--secondary">Analytics</a>
@@ -280,6 +286,64 @@ $instagramSet = array_flip($redes_instagram_asignadas);
     </article>
 
     <article class="card">
+        <h2>Campañas de TikTok Ads (<?= count($tiktok_ids_asignadas) ?> asignadas)</h2>
+        <p class="muted">Marcá las campañas de TikTok Ads que el cliente podrá ver en su reporte de TikTok Ads. Los anuncios puntuales se ocultan en <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/permisos') ?>">Permisos avanzados</a>.</p>
+
+        <?php if ($tiktok_cuentas === []): ?>
+            <p class="muted">No hay cuentas de TikTok Ads sincronizadas. <a href="<?= $view->url('/admin/tiktok') ?>">Conectá TikTok</a> e importá una cuenta primero.</p>
+        <?php else: ?>
+            <form method="POST" action="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/asignar-tiktok') ?>" data-filtro-campanias data-fuente="tiktok">
+                <?= $view->csrfField() ?>
+                <div class="filtro-campanias">
+                    <div class="filtro-campanias__rango">
+                        <label class="filtro-campanias__check">
+                            <input type="checkbox" data-solo-gasto>
+                            <span>Solo campañas con gasto entre</span>
+                        </label>
+                        <input type="date" class="field__input" data-rango-desde value="<?= $view->e($rango_desde_default) ?>" aria-label="Desde">
+                        <span>y</span>
+                        <input type="date" class="field__input" data-rango-hasta value="<?= $view->e($rango_hasta_default) ?>" aria-label="Hasta">
+                    </div>
+                    <input type="search" class="field__input" data-filtro-input autocomplete="off"
+                           placeholder="Filtrar campañas por nombre… (ej. Costa Marfil 2026)" aria-label="Filtrar campañas por nombre">
+                    <small class="muted" data-filtro-info></small>
+                </div>
+                <?php foreach ($tiktok_cuentas as $bloque): ?>
+                    <?php $cuenta = $bloque['cuenta']; if ($bloque['campanias'] === []) continue; ?>
+                    <fieldset class="fieldset" style="margin-top:1rem">
+                        <legend>
+                            <?= $view->e((string) $cuenta['nombre']) ?>
+                            <span class="muted" style="font-weight:normal;font-size:0.85rem">
+                                · <?= $view->e((string) $cuenta['advertiser_id']) ?> · <?= $view->e((string) ($cuenta['moneda'] ?? '')) ?>
+                            </span>
+                        </legend>
+                        <div class="campania-select-actions">
+                            <button type="button" class="btn btn--link" data-toggle-all="tiktok-<?= (int) $cuenta['id'] ?>">Marcar todas</button>
+                        </div>
+                        <table class="table" data-cuenta="tiktok-<?= (int) $cuenta['id'] ?>" data-moneda="<?= $view->e((string) ($cuenta['moneda'] ?? '')) ?>">
+                            <thead><tr><th style="width:50px"></th><th>Campaña</th><th>Objetivo</th><th>Estado</th><th class="num">En el rango</th></tr></thead>
+                            <tbody>
+                            <?php foreach ($bloque['campanias'] as $c): ?>
+                                <tr>
+                                    <td><input type="checkbox" name="tiktok_campanias[]" value="<?= (int) $c['id'] ?>" <?= isset($tiktokSet[(int) $c['id']]) ? 'checked' : '' ?>></td>
+                                    <td><?= $view->e((string) $c['nombre']) ?></td>
+                                    <td><?= $view->e(\MisterCo\Reports\Domain\EtiquetasTiktok::objetivo($c['objetivo'])) ?></td>
+                                    <td><?= $view->e(\MisterCo\Reports\Domain\EtiquetasTiktok::estado($c['estado'])['texto']) ?></td>
+                                    <td class="num muted" data-actividad></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </fieldset>
+                <?php endforeach; ?>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn--primary">Guardar campañas de TikTok Ads</button>
+                </div>
+            </form>
+        <?php endif; ?>
+    </article>
+
+    <article class="card">
         <h2>Google Analytics (<?= count($ga4_ids_asignadas) ?> asignadas)</h2>
         <p class="muted">Marcá las propiedades (sitios web) de Google Analytics que el cliente podrá ver.</p>
 
@@ -386,7 +450,7 @@ async function actividadEnRango(desde, hasta) {
 
 document.querySelectorAll('form[data-filtro-campanias]').forEach(form => {
     const fuente = form.dataset.fuente;
-    const etiquetaResultados = fuente === 'google_ads' ? 'conversiones' : 'resultados';
+    const etiquetaResultados = fuente === 'meta' ? 'resultados' : 'conversiones';
     const input = form.querySelector('[data-filtro-input]');
     const info = form.querySelector('[data-filtro-info]');
     const soloGasto = form.querySelector('[data-solo-gasto]');

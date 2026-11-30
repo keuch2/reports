@@ -7,6 +7,7 @@ namespace MisterCo\Reports\Services;
 use Mpdf\Mpdf;
 use MisterCo\Reports\Core\Database;
 use MisterCo\Reports\Core\View;
+use MisterCo\Reports\Domain\PeriodoReporte;
 
 final class ReportePdfService
 {
@@ -15,16 +16,19 @@ final class ReportePdfService
         private readonly DashboardService $dashboard,
         private readonly GoogleReporteService $google,
         private readonly RedesReporteService $redes,
+        private readonly TiktokReporteService $tiktok,
         private readonly Database $db,
         private readonly string $storagePath,
     ) {
     }
 
     /**
-     * Genera un PDF agregado sobre TODAS las campañas asignadas al cliente.
+     * Genera un PDF agregado sobre las campañas asignadas al cliente (todas, o
+     * solo las elegidas en el dashboard con `$soloCampanias`).
      *
      * @param list<string> $secciones Secciones a incluir (de PlantillaPdfRepository::SECCIONES_DISPONIBLES).
      *                                 Si vacío, usa el set por defecto.
+     * @param list<int>|null $soloCampanias Ver SeleccionCampanias::filtro(); null = todas.
      * @return array{ruta:string, nombre:string, tamanio:int}
      */
     public function generar(
@@ -35,6 +39,7 @@ final class ReportePdfService
         array $secciones = [],
         ?string $comentarios = null,
         bool $marcaDeAgua = false,
+        ?array $soloCampanias = null,
     ): array {
         $cliente = $this->buscarCliente($clienteId);
 
@@ -44,10 +49,10 @@ final class ReportePdfService
 
         // Mismas fuentes de datos que el dashboard (DashboardController::index)
         // para garantizar números idénticos: mismo rango → mismas consultas.
-        $totales = $this->dashboard->totalesGlobales($clienteId, $desde, $hasta);
-        $campanias = $this->dashboard->porCampania($clienteId, $desde, $hasta);
-        $evolucion = $this->dashboard->evolucionDiaria($clienteId, $desde, $hasta);
-        $resultadosPorTipo = $this->dashboard->resultadosPorTipoGlobal($clienteId, $desde, $hasta);
+        $totales = $this->dashboard->totalesGlobales($clienteId, $desde, $hasta, $soloCampanias);
+        $campanias = $this->dashboard->porCampania($clienteId, $desde, $hasta, $soloCampanias);
+        $evolucion = $this->dashboard->evolucionDiaria($clienteId, $desde, $hasta, $soloCampanias);
+        $resultadosPorTipo = $this->dashboard->resultadosPorTipoGlobal($clienteId, $desde, $hasta, $soloCampanias);
 
         // Las tarjetas de anuncios van siempre (como en el PDF de campaña), no
         // dependen de la plantilla.
@@ -74,7 +79,12 @@ final class ReportePdfService
 
         $html = $this->view->render('pdf/reporte', [
             'cliente' => $cliente,
-            'cuenta' => ['nombre' => 'Campañas asignadas', 'moneda' => $moneda],
+            'cuenta' => [
+                'nombre' => $soloCampanias === null
+                    ? 'Campañas asignadas'
+                    : count($soloCampanias) . ' campaña' . (count($soloCampanias) === 1 ? '' : 's') . ' seleccionada' . (count($soloCampanias) === 1 ? '' : 's'),
+                'moneda' => $moneda,
+            ],
             'desde' => $desde,
             'hasta' => $hasta,
             'totales' => $totales,
@@ -198,8 +208,13 @@ final class ReportePdfService
         int $generadoPorUsuarioId,
         ?string $comentarios = null,
         bool $marcaDeAgua = false,
+        ?array $soloCampanias = null,
     ): array {
-        return $this->generarConPlantilla('pdf/google_ads', 'google_ads', $this->google->datosAds($clienteId, $desde, $hasta),
+        $datos = $this->google->datosAds($clienteId, $desde, $hasta, $soloCampanias)
+            + $this->google->detalleAds($clienteId, $desde, $hasta, $soloCampanias)
+            + ['seleccionadas' => $soloCampanias !== null];
+
+        return $this->generarConPlantilla('pdf/google_ads', 'google_ads', $datos,
             $clienteId, $desde, $hasta, $generadoPorUsuarioId, $comentarios, $marcaDeAgua);
     }
 
@@ -235,6 +250,27 @@ final class ReportePdfService
     ): array {
         return $this->generarConPlantilla('pdf/redes_sociales', 'redes', $this->redes->datos($clienteId, $desde, $hasta),
             $clienteId, $desde, $hasta, $generadoPorUsuarioId, $comentarios, $marcaDeAgua);
+    }
+
+    /**
+     * PDF de TikTok Ads del cliente: mismos datos que su dashboard de TikTok
+     * (incluida la comparación con el período anterior).
+     *
+     * @return array{ruta:string, nombre:string, tamanio:int}
+     */
+    public function generarTiktok(
+        int $clienteId,
+        PeriodoReporte $periodo,
+        int $generadoPorUsuarioId,
+        ?string $comentarios = null,
+        bool $marcaDeAgua = false,
+        ?array $soloCampanias = null,
+    ): array {
+        $datos = $this->tiktok->datos($clienteId, $periodo, $soloCampanias)
+            + ['periodo' => $periodo, 'seleccionadas' => $soloCampanias !== null];
+
+        return $this->generarConPlantilla('pdf/tiktok_ads', 'tiktok_ads', $datos,
+            $clienteId, $periodo->desde, $periodo->hasta, $generadoPorUsuarioId, $comentarios, $marcaDeAgua);
     }
 
     /**

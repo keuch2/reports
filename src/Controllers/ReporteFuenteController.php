@@ -9,16 +9,18 @@ use MisterCo\Reports\Core\Request;
 use MisterCo\Reports\Core\Response;
 use MisterCo\Reports\Core\View;
 use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Domain\SeleccionCampanias;
 use MisterCo\Reports\Domain\Usuario;
 use MisterCo\Reports\Repositories\ClienteRepository;
 use MisterCo\Reports\Services\AuditService;
 use MisterCo\Reports\Services\GoogleReporteService;
 use MisterCo\Reports\Services\RedesReporteService;
 use MisterCo\Reports\Services\ReportePdfService;
+use MisterCo\Reports\Services\TiktokReporteService;
 
 /**
- * Dashboards y PDF por fuente de un cliente: Google Ads, Google Analytics y
- * Facebook/Instagram (analíticas orgánicas de Meta).
+ * Dashboards y PDF por fuente de un cliente: Google Ads, Google Analytics,
+ * Facebook/Instagram (analíticas orgánicas de Meta) y TikTok Ads.
  *
  * Las mismas acciones sirven al cliente (/cliente/...) y a la vista previa del
  * admin (/admin/clientes/{id}/...): el admin ve exactamente lo mismo que el
@@ -30,6 +32,7 @@ final class ReporteFuenteController
         'ads' => ['ruta' => 'google-ads', 'nombre' => 'Google Ads', 'template' => 'google/ads_dashboard'],
         'analytics' => ['ruta' => 'analytics', 'nombre' => 'Google Analytics', 'template' => 'google/analytics_dashboard'],
         'redes' => ['ruta' => 'redes', 'nombre' => 'Facebook e Instagram', 'template' => 'redes/dashboard'],
+        'tiktok' => ['ruta' => 'tiktok-ads', 'nombre' => 'TikTok Ads', 'template' => 'tiktok/ads_dashboard'],
     ];
 
     public function __construct(private readonly Container $container)
@@ -49,6 +52,28 @@ final class ReporteFuenteController
     public function adsPdf(Request $request): Response
     {
         return $this->pdf($request, 'ads');
+    }
+
+    /** Detalle de una campaña de Google Ads asignada: grupos de anuncios y anuncios. */
+    public function adsCampania(Request $request): Response
+    {
+        $ctx = $this->contexto($request, 'ads');
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $meses = $this->meses('ads', $ctx['cliente_id']);
+        $periodo = PeriodoReporte::desdeRequest($request, $meses);
+        $datos = $this->container->get(GoogleReporteService::class)
+            ->datosCampaniaAds($ctx['cliente_id'], (int) ($request->attributes['cid'] ?? 0), $periodo->desde, $periodo->hasta);
+        if ($datos === null) {
+            return Response::redirect($ctx['vista']['base']);
+        }
+
+        return Response::html($this->container->get(View::class)->render('google/ads_campania', $ctx['vista'] + $datos + [
+            'titulo' => (string) $datos['campania']['campania'] . ' · Google Ads',
+            'periodo' => $periodo,
+            'meses_disponibles' => $meses,
+        ]));
     }
 
     public function analyticsDashboard(Request $request): Response
@@ -81,6 +106,43 @@ final class ReporteFuenteController
         return $this->pdf($request, 'redes');
     }
 
+    public function tiktokDashboard(Request $request): Response
+    {
+        return $this->dashboard($request, 'tiktok');
+    }
+
+    public function tiktokPrevia(Request $request): Response
+    {
+        return $this->previa($request, 'tiktok');
+    }
+
+    public function tiktokPdf(Request $request): Response
+    {
+        return $this->pdf($request, 'tiktok');
+    }
+
+    /** Detalle de una campaña de TikTok Ads asignada: grupos de anuncios y anuncios. */
+    public function tiktokCampania(Request $request): Response
+    {
+        $ctx = $this->contexto($request, 'tiktok');
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $service = $this->container->get(TiktokReporteService::class);
+        $meses = $service->meses($ctx['cliente_id']);
+        $periodo = PeriodoReporte::desdeRequest($request, $meses);
+        $datos = $service->datosCampania($ctx['cliente_id'], (int) ($request->attributes['cid'] ?? 0), $periodo);
+        if ($datos === null) {
+            return Response::redirect($ctx['vista']['base']);
+        }
+
+        return Response::html($this->container->get(View::class)->render('tiktok/campania_detalle', $ctx['vista'] + $datos + [
+            'titulo' => (string) $datos['campania']['campania'] . ' · TikTok Ads',
+            'periodo' => $periodo,
+            'meses_disponibles' => $meses,
+        ]));
+    }
+
     private function dashboard(Request $request, string $fuente): Response
     {
         $ctx = $this->contexto($request, $fuente);
@@ -89,17 +151,21 @@ final class ReporteFuenteController
         }
         $meses = $this->meses($fuente, $ctx['cliente_id']);
         $periodo = PeriodoReporte::desdeRequest($request, $meses);
+        [$seleccion, $opciones] = $this->seleccion($request, $fuente, $ctx['cliente_id']);
         $google = $this->container->get(GoogleReporteService::class);
         $datos = match ($fuente) {
-            'ads' => $google->datosAds($ctx['cliente_id'], $periodo->desde, $periodo->hasta),
+            'ads' => $google->datosAds($ctx['cliente_id'], $periodo->desde, $periodo->hasta, $seleccion->filtro()),
             'analytics' => $google->datosAnalytics($ctx['cliente_id'], $periodo->desde, $periodo->hasta),
             'redes' => $this->container->get(RedesReporteService::class)->datos($ctx['cliente_id'], $periodo->desde, $periodo->hasta),
+            'tiktok' => $this->container->get(TiktokReporteService::class)->datos($ctx['cliente_id'], $periodo, $seleccion->filtro()),
         };
 
         return Response::html($this->container->get(View::class)->render(self::FUENTES[$fuente]['template'], $ctx['vista'] + $datos + [
             'titulo' => self::FUENTES[$fuente]['nombre'],
             'periodo' => $periodo,
             'meses_disponibles' => $meses,
+            'seleccion' => $seleccion,
+            'campanias_opciones' => $opciones,
         ]));
     }
 
@@ -110,11 +176,14 @@ final class ReporteFuenteController
             return $ctx;
         }
         $meses = $this->meses($fuente, $ctx['cliente_id']);
+        [$seleccion, $opciones] = $this->seleccion($request, $fuente, $ctx['cliente_id']);
 
         return Response::html($this->container->get(View::class)->render('google/reporte_previa', $ctx['vista'] + [
+            'seleccion' => $seleccion,
+            'campanias_opciones' => $opciones,
             'titulo' => 'Generar reporte · ' . self::FUENTES[$fuente]['nombre'],
             'nombre_fuente' => self::FUENTES[$fuente]['nombre'],
-            'seccion' => $fuente === 'ads' ? 'google_ads' : $fuente,
+            'seccion' => self::seccion($fuente),
             'periodo' => PeriodoReporte::desdeRequest($request, $meses),
             'meses_disponibles' => $meses,
         ]));
@@ -134,18 +203,23 @@ final class ReporteFuenteController
         $comentarios = trim((string) $request->input('comentarios', ''));
         $comentarios = $comentarios !== '' ? $comentarios : null;
         $marcaDeAgua = filter_var($request->input('marca_de_agua', false), FILTER_VALIDATE_BOOLEAN);
+        [$seleccion] = $this->seleccion($request, $fuente, $clienteId);
 
         $pdfService = $this->container->get(ReportePdfService::class);
         $pdf = match ($fuente) {
-            'ads' => $pdfService->generarGoogleAds($clienteId, $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua),
+            'ads' => $pdfService->generarGoogleAds($clienteId, $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua, $seleccion->filtro()),
             'analytics' => $pdfService->generarAnalytics($clienteId, $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua),
             'redes' => $pdfService->generarRedes($clienteId, $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua),
+            'tiktok' => $pdfService->generarTiktok($clienteId, $periodo, $usuario->id, $comentarios, $marcaDeAgua, $seleccion->filtro()),
         };
 
         $this->container->get(AuditService::class)->registrar(
             'pdf.generado', $usuario, $request->ip, $request->userAgent,
-            ['ads' => 'reporte_pdf_google_ads', 'analytics' => 'reporte_pdf_google_analytics', 'redes' => 'reporte_pdf_redes'][$fuente], $pdf['nombre'],
-            ['cliente_id' => $clienteId, 'rango' => "{$periodo->desde} a {$periodo->hasta}", 'tamanio' => $pdf['tamanio']]
+            [
+                'ads' => 'reporte_pdf_google_ads', 'analytics' => 'reporte_pdf_google_analytics',
+                'redes' => 'reporte_pdf_redes', 'tiktok' => 'reporte_pdf_tiktok_ads',
+            ][$fuente], $pdf['nombre'],
+            ['cliente_id' => $clienteId, 'rango' => "{$periodo->desde} a {$periodo->hasta}", 'tamanio' => $pdf['tamanio'], 'campanias' => $seleccion->filtro()]
         );
 
         return Response::pdf($pdf);
@@ -175,6 +249,7 @@ final class ReporteFuenteController
             'ads' => $google->tieneGoogleAds($clienteId),
             'analytics' => $google->tieneAnalytics($clienteId),
             'redes' => $this->container->get(RedesReporteService::class)->tieneRedes($clienteId),
+            'tiktok' => $this->container->get(TiktokReporteService::class)->tieneTiktok($clienteId),
         };
         if (!$asignado) {
             // Sin datos de esta fuente no hay sección: al inicio del dashboard, que lleva a la primera con datos.
@@ -202,6 +277,36 @@ final class ReporteFuenteController
             'ads' => $google->mesesAds($clienteId),
             'analytics' => $google->mesesAnalytics($clienteId),
             'redes' => $this->container->get(RedesReporteService::class)->meses($clienteId),
+            'tiktok' => $this->container->get(TiktokReporteService::class)->meses($clienteId),
         };
+    }
+
+    /**
+     * Campañas elegidas en el dashboard (solo fuentes con campañas: Google Ads y
+     * TikTok Ads) y las opciones del selector. Analytics y redes no filtran.
+     *
+     * @return array{0: SeleccionCampanias, 1: list<array{id:int, nombre:string, detalle:string}>}
+     */
+    private function seleccion(Request $request, string $fuente, int $clienteId): array
+    {
+        $campanias = match ($fuente) {
+            'ads' => $this->container->get(GoogleReporteService::class)->campaniasAds($clienteId),
+            'tiktok' => $this->container->get(TiktokReporteService::class)->campanias($clienteId),
+            default => null,
+        };
+        if ($campanias === null) {
+            return [SeleccionCampanias::todas(), []];
+        }
+
+        return [
+            SeleccionCampanias::desdeRequest($request, array_map('intval', array_column($campanias, 'id'))),
+            SeleccionCampanias::opciones($campanias),
+        ];
+    }
+
+    /** Clave de la fuente en el riel del cliente y en las pestañas del admin. */
+    private static function seccion(string $fuente): string
+    {
+        return $fuente === 'ads' ? 'google_ads' : $fuente;
     }
 }

@@ -3,13 +3,14 @@
  * Pestañas de la sección Importar: una página por fuente de datos.
  *
  * @var \MisterCo\Reports\Core\View $view
- * @var string $activa 'meta' | 'redes' | 'google'
+ * @var string $activa 'meta' | 'redes' | 'google' | 'tiktok'
  */
 
 $pestanas = [
     'meta' => ['Meta Ads', '/admin/importar'],
     'redes' => ['Facebook e Instagram', '/admin/importar/redes'],
     'google' => ['Google Ads y Analytics', '/admin/importar/google'],
+    'tiktok' => ['TikTok Ads', '/admin/importar/tiktok'],
 ];
 ?>
 <h1>Importar datos</h1>

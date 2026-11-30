@@ -22,6 +22,10 @@
             <p>Conectar la cuenta de Google, sincronizar cuentas de Google Ads y propiedades GA4, e importar sus métricas.</p>
         </article>
         <article class="card">
+            <h2><a href="<?= $view->url('/admin/tiktok') ?>">TikTok Ads</a></h2>
+            <p>Conectar TikTok for Business, sincronizar las cuentas publicitarias e importar campañas, anuncios y métricas.</p>
+        </article>
+        <article class="card">
             <h2><a href="<?= $view->url('/admin/clientes') ?>">Clientes</a></h2>
             <p>Gestión de clientes, usuarios primarios y asignación de cuentas publicitarias.</p>
         </article>

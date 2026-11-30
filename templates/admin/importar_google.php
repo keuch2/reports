@@ -55,7 +55,7 @@
                     </label>
                 </div>
                 <p class="muted" style="font-size:0.85rem;margin:0">
-                    Re-importar un rango reemplaza los datos de ese rango. Google Ads trae todas las campañas de la cuenta;
+                    Re-importar un rango reemplaza los datos de ese rango. Google Ads trae todas las campañas de la cuenta, y los grupos de anuncios y anuncios con actividad en el rango;
                     después asignalas a cada cliente desde su ficha.
                 </p>
                 <p><button type="submit" class="btn btn--primary">Importar</button></p>

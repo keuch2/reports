@@ -9,11 +9,13 @@ use MisterCo\Reports\Core\Request;
 use MisterCo\Reports\Core\Response;
 use MisterCo\Reports\Core\View;
 use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Domain\SeleccionCampanias;
 use MisterCo\Reports\Domain\Usuario;
 use MisterCo\Reports\Services\DashboardPreferenciasService;
 use MisterCo\Reports\Services\DashboardService;
 use MisterCo\Reports\Services\GoogleReporteService;
 use MisterCo\Reports\Services\RedesReporteService;
+use MisterCo\Reports\Services\TiktokReporteService;
 use MisterCo\Reports\Services\PermisosService;
 
 /**
@@ -41,10 +43,13 @@ final class DashboardController
 
         $campaniasAsignadas = $service->campaniasDelCliente($clienteId);
         if ($campaniasAsignadas === []) {
-            // Clientes solo con Google: su inicio es la primera fuente que tengan.
+            // Clientes sin Meta Ads: su inicio es la primera fuente que tengan.
             $google = $this->container->get(GoogleReporteService::class);
             if ($google->tieneGoogleAds($clienteId)) {
                 return Response::redirect('/cliente/google-ads');
+            }
+            if ($this->container->get(TiktokReporteService::class)->tieneTiktok($clienteId)) {
+                return Response::redirect('/cliente/tiktok-ads');
             }
             if ($google->tieneAnalytics($clienteId)) {
                 return Response::redirect('/cliente/analytics');
@@ -61,7 +66,8 @@ final class DashboardController
 
         $mesesDisponibles = $service->mesesConDatosDelCliente($clienteId);
         $periodo = PeriodoReporte::desdeRequest($request, $mesesDisponibles);
-        $resumen = $service->resumenMeta($clienteId, $periodo);
+        $seleccion = SeleccionCampanias::desdeRequest($request, array_map('intval', array_column($campaniasAsignadas, 'id')));
+        $resumen = $service->resumenMeta($clienteId, $periodo, $seleccion->filtro());
 
         $permisos = $this->container->get(PermisosService::class);
         $deshabilitadas = $permisos->metricasDeshabilitadas($clienteId);
@@ -78,6 +84,8 @@ final class DashboardController
             'usuario' => $usuario,
             'titulo' => 'Mi dashboard',
             'campanias_asignadas_count' => count($campaniasAsignadas),
+            'seleccion' => $seleccion,
+            'campanias_opciones' => SeleccionCampanias::opciones($campaniasAsignadas),
             'moneda' => $monedaPredominante,
             'periodo' => $periodo,
             'meses_disponibles' => $mesesDisponibles,

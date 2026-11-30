@@ -13,10 +13,12 @@ use MisterCo\Reports\Repositories\GoogleAdsRepository;
 use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
 use MisterCo\Reports\Repositories\ImportacionGoogleRepository;
 use MisterCo\Reports\Repositories\ImportacionRepository;
+use MisterCo\Reports\Repositories\ImportacionTiktokRepository;
 use MisterCo\Reports\Repositories\MetricaCatalogoRepository;
 use MisterCo\Reports\Repositories\MetricaSnapshotRepository;
 use MisterCo\Reports\Repositories\PlantillaPdfRepository;
 use MisterCo\Reports\Repositories\RedesSocialesRepository;
+use MisterCo\Reports\Repositories\TiktokAdsRepository;
 use MisterCo\Reports\Repositories\UsuarioRepository;
 use MisterCo\Reports\Services\AuditService;
 use MisterCo\Reports\Services\AuthService;
@@ -38,6 +40,10 @@ use MisterCo\Reports\Services\PasswordPolicyService;
 use MisterCo\Reports\Services\PasswordResetService;
 use MisterCo\Reports\Services\PermisosService;
 use MisterCo\Reports\Services\ReportePdfService;
+use MisterCo\Reports\Services\Tiktok\TiktokImportacionService;
+use MisterCo\Reports\Services\Tiktok\TiktokOAuthService;
+use MisterCo\Reports\Services\Tiktok\TiktokTokenService;
+use MisterCo\Reports\Services\TiktokReporteService;
 use MisterCo\Reports\Services\TotpService;
 use MisterCo\Reports\Services\TwoFactorService;
 use Throwable;
@@ -116,6 +122,16 @@ final class Application
             (string) ($_ENV['GOOGLE_ADS_API_VERSION'] ?? 'v25'),
         ));
 
+        $container->bind(TiktokOAuthService::class, fn () => new TiktokOAuthService(
+            (string) ($_ENV['TIKTOK_APP_ID'] ?? ''),
+            (string) ($_ENV['TIKTOK_APP_SECRET'] ?? ''),
+            (string) $appConfig['url'],
+        ));
+        $container->bind(TiktokTokenService::class, fn (Container $c) => new TiktokTokenService(
+            $c->get(ConfiguracionRepository::class),
+            $c->get(TiktokOAuthService::class),
+        ));
+
         // Repositorios
         $container->bind(CuentaPublicitariaRepository::class, fn (Container $c) => new CuentaPublicitariaRepository($c->get(Database::class)));
         $container->bind(ClienteRepository::class, fn (Container $c) => new ClienteRepository($c->get(Database::class)));
@@ -129,6 +145,8 @@ final class Application
         $container->bind(GoogleAnalyticsRepository::class, fn (Container $c) => new GoogleAnalyticsRepository($c->get(Database::class)));
         $container->bind(ImportacionGoogleRepository::class, fn (Container $c) => new ImportacionGoogleRepository($c->get(Database::class)));
         $container->bind(RedesSocialesRepository::class, fn (Container $c) => new RedesSocialesRepository($c->get(Database::class)));
+        $container->bind(TiktokAdsRepository::class, fn (Container $c) => new TiktokAdsRepository($c->get(Database::class)));
+        $container->bind(ImportacionTiktokRepository::class, fn (Container $c) => new ImportacionTiktokRepository($c->get(Database::class)));
 
         // Servicios de dominio
         $container->bind(PermisosService::class, fn (Container $c) => new PermisosService($c->get(Database::class)));
@@ -151,6 +169,13 @@ final class Application
             $c->get(RedesSocialesRepository::class),
             $c->get(ImagenesLocales::class),
         ));
+        $container->bind(TiktokImportacionService::class, fn (Container $c) => new TiktokImportacionService(
+            $c->get(TiktokTokenService::class),
+            $c->get(TiktokAdsRepository::class),
+            $c->get(ImportacionTiktokRepository::class),
+            $c->get(ImagenesLocales::class),
+        ));
+        $container->bind(TiktokReporteService::class, fn (Container $c) => new TiktokReporteService($c->get(TiktokAdsRepository::class)));
         $container->bind(RedesReporteService::class, fn (Container $c) => new RedesReporteService($c->get(RedesSocialesRepository::class)));
         $container->bind(GoogleReporteService::class, fn (Container $c) => new GoogleReporteService(
             $c->get(GoogleAdsRepository::class),
@@ -164,6 +189,7 @@ final class Application
             $c->get(DashboardService::class),
             $c->get(EntidadesMetaRepository::class),
             $c->get(GoogleAdsRepository::class),
+            $c->get(TiktokAdsRepository::class),
         ));
         $container->bind(DashboardPreferenciasService::class, fn (Container $c) => new DashboardPreferenciasService($c->get(Database::class)));
         $container->bind(AnalisisCampaniaService::class, fn () => new AnalisisCampaniaService());
@@ -172,6 +198,7 @@ final class Application
             $c->get(DashboardService::class),
             $c->get(GoogleReporteService::class),
             $c->get(RedesReporteService::class),
+            $c->get(TiktokReporteService::class),
             $c->get(Database::class),
             $basePath . '/storage/reportes',
         ));

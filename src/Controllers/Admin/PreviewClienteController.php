@@ -9,6 +9,7 @@ use MisterCo\Reports\Core\Request;
 use MisterCo\Reports\Core\Response;
 use MisterCo\Reports\Core\View;
 use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Domain\SeleccionCampanias;
 use MisterCo\Reports\Repositories\ClienteRepository;
 use MisterCo\Reports\Repositories\EntidadesMetaRepository;
 use MisterCo\Reports\Services\AnalisisCampaniaService;
@@ -49,7 +50,7 @@ final class PreviewClienteController
         $fuentes = $this->container->get(ClienteRepository::class)->fuentesAsignadas($clienteId);
         if ($campaniasAsignadas === []) {
             // Igual que el cliente: sin Meta Ads, el dashboard arranca en la primera fuente con datos.
-            foreach (['google_ads' => 'google-ads', 'analytics' => 'analytics', 'redes' => 'redes'] as $clave => $ruta) {
+            foreach (['google_ads' => 'google-ads', 'tiktok' => 'tiktok-ads', 'analytics' => 'analytics', 'redes' => 'redes'] as $clave => $ruta) {
                 if ($fuentes[$clave]) {
                     return Response::redirect('/admin/clientes/' . $clienteId . '/' . $ruta);
                 }
@@ -58,7 +59,8 @@ final class PreviewClienteController
 
         $mesesDisponibles = $service->mesesConDatosDelCliente($clienteId);
         $periodo = PeriodoReporte::desdeRequest($request, $mesesDisponibles);
-        $resumen = $campaniasAsignadas === [] ? null : $service->resumenMeta($clienteId, $periodo);
+        $seleccion = SeleccionCampanias::desdeRequest($request, array_map('intval', array_column($campaniasAsignadas, 'id')));
+        $resumen = $campaniasAsignadas === [] ? null : $service->resumenMeta($clienteId, $periodo, $seleccion->filtro());
 
         $permisos = $this->container->get(PermisosService::class);
         $deshabilitadas = $permisos->metricasDeshabilitadas($clienteId);
@@ -75,6 +77,8 @@ final class PreviewClienteController
             'cliente' => $cliente,
             'fuentes' => $fuentes,
             'campanias_asignadas_count' => count($campaniasAsignadas),
+            'seleccion' => $seleccion,
+            'campanias_opciones' => SeleccionCampanias::opciones($campaniasAsignadas),
             'moneda' => $moneda,
             'periodo' => $periodo,
             'meses_disponibles' => $mesesDisponibles,

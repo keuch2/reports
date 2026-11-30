@@ -12,14 +12,34 @@
  * @var \MisterCo\Reports\Domain\PeriodoReporte $periodo
  * @var list<string> $meses_disponibles YYYY-MM, del más reciente al más antiguo.
  * @var array{metodo:string,url:string}|null $exportar 'get' = link a la vista previa; 'post' = descarga directa.
+ * @var \MisterCo\Reports\Domain\SeleccionCampanias|null $seleccion Campañas elegidas (opcional).
+ * @var list<array{id:int, nombre:string, detalle?:string}>|null $campanias_opciones Campañas para elegir;
+ *      con más de una aparece el selector "Campañas" y la selección viaja en todos los links y en el PDF.
  */
 
 use MisterCo\Reports\Domain\PeriodoReporte;
+use MisterCo\Reports\Domain\SeleccionCampanias;
 
 $exportar = $exportar ?? null;
+$seleccion = $seleccion ?? SeleccionCampanias::todas();
+$opciones = $campanias_opciones ?? [];
+$conSelector = count($opciones) > 1;
+$paramsSeleccion = $seleccion->parametros();
+$camposSeleccion = static function () use ($paramsSeleccion, $view): string {
+    $html = '';
+    foreach ($paramsSeleccion as $k => $v) {
+        $html .= '<input type="hidden" name="' . $view->e($k) . '" value="' . $view->e($v) . '">';
+    }
+
+    return $html;
+};
+$nombresElegidos = array_values(array_map(
+    static fn (array $o): string => $o['nombre'],
+    array_filter($opciones, static fn (array $o): bool => !$seleccion->esTodas() && $seleccion->incluye((int) $o['id']))
+));
 $nombreMes = static fn (string $yyyymm): string => ucfirst(PeriodoReporte::MESES[(int) substr($yyyymm, 5, 2) - 1] ?? $yyyymm)
     . ' ' . substr($yyyymm, 0, 4);
-$link = static fn (array $q): string => $action . (str_contains($action, '?') ? '&' : '?') . http_build_query($q);
+$link = static fn (array $q): string => $action . (str_contains($action, '?') ? '&' : '?') . http_build_query($q + $paramsSeleccion);
 
 $rapidos = array_slice($meses_disponibles, 0, 3);
 $otrosMeses = array_slice($meses_disponibles, 3);
@@ -41,6 +61,7 @@ $esPersonalizado = $periodo->esRango && !$es30;
     <?php if ($otrosMeses !== []): ?>
         <form method="GET" action="<?= $view->e($action) ?>" class="filtro-periodo__mes">
             <label class="sr-only" for="filtro-mes-anterior">Otros meses</label>
+            <?= $camposSeleccion() ?>
             <select class="field__input field__input--compacto" id="filtro-mes-anterior" name="mes" data-autoenviar>
                 <option value="">Otros meses…</option>
                 <?php foreach ($otrosMeses as $m): ?>
@@ -57,6 +78,7 @@ $esPersonalizado = $periodo->esRango && !$es30;
             <?= $esPersonalizado ? $view->e($periodo->etiqueta()) : 'Personalizado' ?>
         </summary>
         <form method="GET" action="<?= $view->e($action) ?>" class="filtro-periodo__form">
+            <?= $camposSeleccion() ?>
             <label class="field">
                 <span class="field__label">Desde</span>
                 <input class="field__input field__input--compacto" type="date" name="desde" value="<?= $view->e($periodo->desde) ?>" required>
@@ -69,6 +91,43 @@ $esPersonalizado = $periodo->esRango && !$es30;
         </form>
     </details>
 
+    <?php if ($conSelector): ?>
+        <details class="filtro-periodo__rango selector-campanias" data-selector-campanias>
+            <summary class="btn btn--<?= $seleccion->esTodas() ? 'secondary' : 'primary' ?> btn--sm">
+                <?= $view->icono('ajustes', 16) ?>
+                <?= $seleccion->esTodas()
+                    ? 'Todas las campañas (' . count($opciones) . ')'
+                    : $view->e(count($seleccion->ids) . ' de ' . count($opciones) . ' campañas') ?>
+            </summary>
+            <form method="GET" action="<?= $view->e($action) ?>" class="filtro-periodo__form selector-campanias__form">
+                <?php if ($periodo->esRango): ?>
+                    <input type="hidden" name="desde" value="<?= $view->e($periodo->desde) ?>">
+                    <input type="hidden" name="hasta" value="<?= $view->e($periodo->hasta) ?>">
+                <?php elseif ($periodo->mes !== null): ?>
+                    <input type="hidden" name="mes" value="<?= $view->e($periodo->mes) ?>">
+                <?php endif; ?>
+                <fieldset class="selector-campanias__lista">
+                    <legend class="field__label">Campañas del reporte</legend>
+                    <?php foreach ($opciones as $o): ?>
+                        <label class="selector-campanias__item">
+                            <input type="checkbox" name="campanias[]" value="<?= (int) $o['id'] ?>" <?= $seleccion->incluye((int) $o['id']) ? 'checked' : '' ?>>
+                            <span>
+                                <?= $view->e($o['nombre']) ?>
+                                <?php if (($o['detalle'] ?? '') !== ''): ?><small class="muted"><?= $view->e($o['detalle']) ?></small><?php endif; ?>
+                            </span>
+                        </label>
+                    <?php endforeach; ?>
+                </fieldset>
+                <div class="selector-campanias__acciones">
+                    <button type="button" class="btn btn--link btn--sm" data-marcar="1">Todas</button>
+                    <button type="button" class="btn btn--link btn--sm" data-marcar="0">Ninguna</button>
+                    <button type="submit" class="btn btn--primary btn--sm">Aplicar</button>
+                </div>
+                <p class="muted selector-campanias__aviso" data-aviso hidden>Elegí al menos una campaña.</p>
+            </form>
+        </details>
+    <?php endif; ?>
+
     <?php if ($exportar !== null && $exportar['metodo'] === 'post'): ?>
         <form method="POST" action="<?= $view->e($exportar['url']) ?>" class="filtro-periodo__exportar">
             <?= $view->csrfField() ?>
@@ -78,14 +137,35 @@ $esPersonalizado = $periodo->esRango && !$es30;
             <?php else: ?>
                 <input type="hidden" name="mes" value="<?= $view->e((string) $periodo->mes) ?>">
             <?php endif; ?>
+            <?= $camposSeleccion() ?>
             <button type="submit" class="btn btn--primary"><?= $view->icono('descargar', 16) ?> Exportar PDF</button>
         </form>
     <?php elseif ($exportar !== null): ?>
-        <a href="<?= $view->e($exportar['url'] . '?' . $periodo->query()) ?>"
+        <a href="<?= $view->e($exportar['url'] . '?' . $seleccion->conPeriodo($periodo)) ?>"
            class="btn btn--primary filtro-periodo__exportar"><?= $view->icono('descargar', 16) ?> Exportar PDF</a>
     <?php endif; ?>
 </div>
+<?php if ($nombresElegidos !== []): ?>
+    <p class="selector-campanias__resumen muted">
+        Mostrando solo: <strong><?= $view->e(implode(', ', $nombresElegidos)) ?></strong>.
+        El PDF exportado incluye solo estas campañas.
+        <a href="<?= $view->e($periodo->query() !== '' ? $action . (str_contains($action, '?') ? '&' : '?') . $periodo->query() : $action) ?>">Ver todas</a>
+    </p>
+<?php endif; ?>
 <script>
+document.querySelectorAll('[data-selector-campanias] form').forEach(function (form) {
+    var checks = form.querySelectorAll('input[type="checkbox"]');
+    form.querySelectorAll('[data-marcar]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            checks.forEach(function (c) { c.checked = btn.dataset.marcar === '1'; });
+        });
+    });
+    form.addEventListener('submit', function (ev) {
+        var alguna = Array.prototype.some.call(checks, function (c) { return c.checked; });
+        form.querySelector('[data-aviso]').hidden = alguna;
+        if (!alguna) ev.preventDefault();
+    });
+});
 document.querySelectorAll('[data-autoenviar]').forEach(function (sel) {
     sel.addEventListener('change', function () { if (sel.value !== '') sel.form.submit(); });
 });
