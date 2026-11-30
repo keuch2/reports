@@ -859,3 +859,17 @@ details pre {
 }
 
 .logout-form { display: inline; }
+
+/* --- Soporte por WhatsApp: botón flotante de los clientes ------------------ */
+.whatsapp-flotante {
+    position: fixed; right: 24px; bottom: 24px; z-index: 90;
+    width: 56px; height: 56px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: #25d366; color: #ffffff;
+    box-shadow: var(--shadow-lg);
+    transition: transform var(--transition), box-shadow var(--transition);
+}
+.whatsapp-flotante:hover { transform: translateY(-2px) scale(1.04); color: #ffffff; }
+.whatsapp-flotante:focus-visible { outline: 3px solid var(--color-navy); outline-offset: 3px; }
+@media (max-width: 720px) { .whatsapp-flotante { right: 16px; bottom: 16px; width: 52px; height: 52px; } }
+@media print { .whatsapp-flotante { display: none; } }

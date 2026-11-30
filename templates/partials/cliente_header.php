@@ -45,6 +45,8 @@ $actual = static fn (bool $si): string => $si ? ' aria-current="page"' : '';
     <?php endif; ?>
 </nav>
 
+<?= $view->renderPartial('partials/whatsapp_soporte', ['soporte_whatsapp' => $soporte_whatsapp ?? null]) ?>
+
 <?php if ($enMeta && $fuentes['meta']): ?>
     <aside class="sidebar" aria-label="Meta Ads">
         <h2 class="sidebar__titulo">Meta Ads</h2>

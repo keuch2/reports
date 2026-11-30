@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MisterCo\Reports\Middleware;
 
 use Closure;
+use MisterCo\Reports\Controllers\Admin\SoporteController;
+use MisterCo\Reports\Repositories\ConfiguracionRepository;
 use MisterCo\Reports\Core\Container;
 use MisterCo\Reports\Core\Request;
 use MisterCo\Reports\Core\Response;
@@ -40,6 +42,15 @@ final class ClienteMiddleware
             'fuentes_cliente',
             $this->container->get(ClienteRepository::class)->fuentesAsignadas((int) $usuario->clienteId)
         );
+        // Botón flotante de soporte por WhatsApp (Admin → Soporte); sin número, no se muestra.
+        $config = $this->container->get(ConfiguracionRepository::class);
+        $numero = (string) $config->get(SoporteController::CLAVE_NUMERO);
+        $cliente = $this->container->get(ClienteRepository::class)->buscarPorId((int) $usuario->clienteId);
+        $view->compartir('soporte_whatsapp', $numero === '' ? null : [
+            'numero' => $numero,
+            'mensaje' => (string) $config->get(SoporteController::CLAVE_MENSAJE),
+            'cliente' => (string) ($cliente['nombre_comercial'] ?? ''),
+        ]);
         $view->compartir(
             'campanias_menu',
             $this->container->get(DashboardService::class)->campaniasDelCliente((int) $usuario->clienteId)

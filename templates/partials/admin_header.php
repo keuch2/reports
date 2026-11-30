@@ -16,6 +16,7 @@ $secciones = [
     'google' => ['Google', '/admin/google', 'google-ads'],
     'tiktok' => ['TikTok', '/admin/tiktok', 'tiktok'],
     'plantillas' => ['Plantillas', '/admin/plantillas', 'plantillas'],
+    'soporte' => ['Soporte', '/admin/soporte', 'conversaciones'],
     'usuarios' => ['Admins', '/admin/usuarios', 'usuarios'],
     'auditoria' => ['Auditoría', '/admin/auditoria', 'auditoria'],
     '2fa' => ['2FA', '/admin/2fa', 'candado'],

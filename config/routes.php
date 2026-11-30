@@ -14,6 +14,7 @@ use MisterCo\Reports\Controllers\Admin\PlantillaPdfController;
 use MisterCo\Reports\Controllers\Admin\PreviewClienteController;
 use MisterCo\Reports\Controllers\Admin\RedesSocialesController;
 use MisterCo\Reports\Controllers\Admin\ReporteClienteController;
+use MisterCo\Reports\Controllers\Admin\SoporteController;
 use MisterCo\Reports\Controllers\Admin\TiktokConexionController;
 use MisterCo\Reports\Controllers\Admin\UsuarioAdminController;
 use MisterCo\Reports\Controllers\AuthController;
@@ -159,6 +160,10 @@ return function (Router $router): void {
     $router->get('/admin/plantillas/{id}/editar', [PlantillaPdfController::class, 'mostrarFormulario'], $admin);
     $router->post('/admin/plantillas/{id}', [PlantillaPdfController::class, 'guardar'], $adminCsrf);
     $router->post('/admin/plantillas/{id}/eliminar', [PlantillaPdfController::class, 'eliminar'], $adminCsrf);
+
+    // Soporte: número de WhatsApp del botón flotante de los clientes
+    $router->get('/admin/soporte', [SoporteController::class, 'mostrar'], $admin);
+    $router->post('/admin/soporte', [SoporteController::class, 'guardar'], $adminCsrf);
 
     // Auditoría y operación
     $router->get('/admin/auditoria', [AuditoriaController::class, 'listar'], $admin);
