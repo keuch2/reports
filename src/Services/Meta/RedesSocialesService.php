@@ -140,8 +140,24 @@ final class RedesSocialesService
         $this->entidad($plataforma, $referenciaId);
         $diasPorTramo = $plataforma === 'facebook' ? self::DIAS_POR_TRAMO_FACEBOOK : self::DIAS_POR_TRAMO_INSTAGRAM;
 
+        // Meta solo guarda 2 años: los días anteriores se descartan antes de consultar.
+        $primerDia = $this->primerDiaDisponible();
+        if ($hasta < $primerDia) {
+            throw new RuntimeException('Meta solo guarda los últimos 2 años de métricas: elegí un rango desde el ' . date('d/m/Y', strtotime($primerDia)) . '.');
+        }
+        $aviso = null;
+        if ($desde < $primerDia) {
+            $aviso = "Meta solo guarda los últimos 2 años de métricas: se importó desde el {$primerDia} en lugar del {$desde}.";
+            $desde = $primerDia;
+        }
+
+        $importacionId = $this->repo->crearImportacion($plataforma, $referenciaId, $usuarioId, $desde, $hasta);
+        if ($aviso !== null) {
+            $this->repo->registrarTramo($importacionId, 0, 0, ['rango' => $aviso]);
+        }
+
         return [
-            'importacion_id' => $this->repo->crearImportacion($plataforma, $referenciaId, $usuarioId, $desde, $hasta),
+            'importacion_id' => $importacionId,
             'tramos' => $this->tramos($desde, $hasta, $diasPorTramo),
         ];
     }
@@ -232,6 +248,10 @@ final class RedesSocialesService
                     if ($e instanceof MetaRateLimitException || $e->metaCode !== self::CODIGO_PARAMETRO_INVALIDO) {
                         throw $e;
                     }
+                    if ($this->esFechaFueraDeRango($e)) {
+                        $avisos['rango'] ??= "Meta no tiene métricas de una parte del rango: {$e->getMessage()}";
+                        continue 2;
+                    }
                     $avisos[$metrica] = "Meta no devolvió «{$metrica}»: {$e->getMessage()}";
                     continue;
                 }
@@ -268,6 +288,9 @@ final class RedesSocialesService
         for ($fecha = $desde; $fecha <= $hasta; $fecha = date('Y-m-d', strtotime($fecha . ' +1 day'))) {
             $rangoDia = ['period' => 'day', 'since' => $this->inicioDelDia($fecha), 'until' => $this->inicioDelDia($fecha, 1)];
             $valores = $this->metricasInstagramDelDia($api, $igId, $rangoDia, $metricas, $avisos);
+            if ($valores === null) {
+                continue;
+            }
 
             // Seguidores ganados/perdidos: requiere el desglose por tipo (consulta aparte).
             // Meta lo omite en cuentas con menos de 100 seguidores.
@@ -288,7 +311,9 @@ final class RedesSocialesService
                     if ($e instanceof MetaRateLimitException || $e->metaCode !== self::CODIGO_PARAMETRO_INVALIDO) {
                         throw $e;
                     }
-                    $avisos['follows_and_unfollows'] = "Meta no devolvió seguidores ganados/perdidos: {$e->getMessage()}";
+                    if (!$this->esFechaFueraDeRango($e)) {
+                        $avisos['follows_and_unfollows'] = "Meta no devolvió seguidores ganados/perdidos: {$e->getMessage()}";
+                    }
                 }
             }
 
@@ -399,14 +424,15 @@ final class RedesSocialesService
     /**
      * Métricas total_value de un día. Si Meta rechaza el grupo por una métrica
      * dada de baja, se prueban de a una y las inválidas se quitan para los días
-     * siguientes.
+     * siguientes. Devuelve null si Meta no tiene datos de ese día (fuera de su
+     * historial): no es culpa de las métricas, así que no se descarta ninguna.
      *
      * @param array<string, int|string> $rangoDia
      * @param array<string, string> $metricas métrica => columna (se ajusta por referencia)
      * @param array<string, string> $avisos
-     * @return array<string, int>
+     * @return array<string, int>|null
      */
-    private function metricasInstagramDelDia(MetaApiClient $api, string $igId, array $rangoDia, array &$metricas, array &$avisos): array
+    private function metricasInstagramDelDia(MetaApiClient $api, string $igId, array $rangoDia, array &$metricas, array &$avisos): ?array
     {
         $consulta = fn (array $nombres): array => $this->get($api, "{$igId}/insights", $rangoDia + [
             'metric' => implode(',', $nombres), 'metric_type' => 'total_value',
@@ -416,6 +442,11 @@ final class RedesSocialesService
         } catch (MetaApiException $e) {
             if ($e instanceof MetaRateLimitException || $e->metaCode !== self::CODIGO_PARAMETRO_INVALIDO) {
                 throw $e;
+            }
+            if ($this->esFechaFueraDeRango($e)) {
+                $avisos['rango'] ??= "Meta no tiene métricas de una parte del rango: {$e->getMessage()}";
+
+                return null;
             }
             $resp = ['data' => []];
             foreach (array_keys($metricas) as $metrica) {
@@ -530,6 +561,18 @@ final class RedesSocialesService
         }
 
         return $tramos;
+    }
+
+    /** Primer día dentro de los 2 años de historial que guarda Meta (con un día de margen). */
+    private function primerDiaDisponible(): string
+    {
+        return (new DateTimeImmutable('today', new DateTimeZone(self::ZONA_META)))->modify('-2 years +1 day')->format('Y-m-d');
+    }
+
+    /** Meta responde code 100 "since/until param is not valid" a fechas fuera de su historial, no a métricas inválidas. */
+    private function esFechaFueraDeRango(MetaApiException $e): bool
+    {
+        return (bool) preg_match('/\b(since|until) param is not valid/i', $e->getMessage());
     }
 
     /** Unix del inicio del día (hora del Pacífico), desplazado $mas días. */

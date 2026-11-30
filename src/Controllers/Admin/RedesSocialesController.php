@@ -41,6 +41,7 @@ final class RedesSocialesController
             'recientes' => $repo->importacionesRecientes(15),
             'rango_inicio_default' => date('Y-m-d', strtotime('-30 days')),
             'rango_fin_default' => date('Y-m-d', strtotime('-1 day')),
+            'fecha_minima' => date('Y-m-d', strtotime('-2 years +1 day')),
         ]));
     }
 

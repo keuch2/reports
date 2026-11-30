@@ -5,6 +5,7 @@
 /** @var list<array<string,mixed>> $recientes */
 /** @var string $rango_inicio_default */
 /** @var string $rango_fin_default */
+/** @var string $fecha_minima Meta solo guarda 2 años de métricas. */
 
 $fmtFecha = static fn (string $f): string => date('d/m/Y', strtotime($f));
 ?>
@@ -41,11 +42,11 @@ $fmtFecha = static fn (string $f): string => date('d/m/Y', strtotime($f));
                 <div class="field-row">
                     <label class="field">
                         <span class="field__label">Desde</span>
-                        <input class="field__input" type="date" name="rango_inicio" value="<?= $view->e($rango_inicio_default) ?>" required>
+                        <input class="field__input" type="date" name="rango_inicio" value="<?= $view->e($rango_inicio_default) ?>" min="<?= $view->e($fecha_minima) ?>" required>
                     </label>
                     <label class="field">
                         <span class="field__label">Hasta</span>
-                        <input class="field__input" type="date" name="rango_fin" value="<?= $view->e($rango_fin_default) ?>" required>
+                        <input class="field__input" type="date" name="rango_fin" value="<?= $view->e($rango_fin_default) ?>" min="<?= $view->e($fecha_minima) ?>" required>
                     </label>
                 </div>
                 <p class="muted" style="font-size:0.85rem;margin:0">
