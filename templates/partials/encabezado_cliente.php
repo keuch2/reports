@@ -16,11 +16,11 @@ $volver = $volver ?? ['url' => $view->url('/admin/clientes/' . ((int) $cliente['
 ?>
 <?php if ($es_admin): ?>
     <?= $view->renderPartial('partials/admin_header', ['usuario' => $usuario, 'seccion' => 'clientes']) ?>
-    <div class="preview-banner">
-        <span>👁️ <?= $view->e($descripcion) ?> de <strong><?= $view->e((string) $cliente['nombre_comercial']) ?></strong>
-            — exactamente lo que ve el cliente.</span>
-        <a href="<?= $view->e($volver['url']) ?>" class="btn btn--link"><?= $view->e($volver['texto']) ?></a>
-    </div>
+    <?= $view->renderPartial('partials/preview_banner', [
+        'descripcion' => $descripcion,
+        'cliente_nombre' => (string) $cliente['nombre_comercial'],
+        'volver' => $volver,
+    ]) ?>
 <?php else: ?>
     <?= $view->renderPartial('partials/cliente_header', ['usuario' => $usuario, 'seccion' => $seccion]) ?>
 <?php endif; ?>

@@ -38,7 +38,7 @@ $widgetsAOrdenar = array_unique(array_merge($preferencias['widgets'], array_keys
 
             <input type="hidden" name="widgets_orden" id="widgets-orden-input" value="<?= $view->e(implode(',', $preferencias['widgets'])) ?>">
 
-            <fieldset class="fieldset" style="margin-top:1.5rem">
+            <fieldset class="fieldset">
                 <legend>Rango por defecto</legend>
                 <label class="field">
                     <select class="field__input" name="rango_default">
@@ -59,7 +59,7 @@ $widgetsAOrdenar = array_unique(array_merge($preferencias['widgets'], array_keys
                 </div>
             <?php endif; ?>
 
-            <div class="form-actions" style="margin-top:1.5rem">
+            <div class="form-actions">
                 <button type="submit" class="btn btn--primary">Guardar preferencias</button>
             </div>
         </form>

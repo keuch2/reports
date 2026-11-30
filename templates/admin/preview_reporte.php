@@ -10,11 +10,11 @@ $volver = $view->url($base . '/dashboard') . '?' . $periodo->query();
 ?>
 <?= $view->renderPartial('partials/admin_header', ['usuario' => $usuario, 'seccion' => 'clientes']) ?>
 
-<div class="preview-banner">
-    <span>📄 Reporte PDF de <strong><?= $view->e((string) $cliente['nombre_comercial']) ?></strong>
-        — mismo PDF que genera el cliente, con su plantilla y permisos.</span>
-    <a href="<?= $view->e($volver) ?>" class="btn btn--link">Volver al dashboard</a>
-</div>
+<?= $view->renderPartial('partials/preview_banner', [
+    'descripcion' => 'Reporte PDF',
+    'cliente_nombre' => (string) $cliente['nombre_comercial'],
+    'volver' => ['url' => $volver, 'texto' => 'Volver al dashboard'],
+]) ?>
 
 <section class="shell__body">
     <p><a href="<?= $view->e($volver) ?>">← Volver al dashboard</a></p>

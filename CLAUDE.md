@@ -46,6 +46,14 @@ Local: se sirve con el Apache de Homebrew en `http://localhost/reports` (`APP_PA
 
 SQL plano numerado en `database/migrations/NNNN_descripcion.sql`, aplicado en orden y registrado en la tabla `migraciones`. Nunca editar una migración ya aplicada: crear la siguiente. Producción corre MySQL con `sql_mode=NO_ENGINE_SUBSTITUTION` (sin `ONLY_FULL_GROUP_BY`), pero las consultas deberían funcionar también con el modo estricto local.
 
+## Diseño
+
+- Sistema de diseño de Mister Co.: `public/css/app.css` es la fuente de verdad (tokens en `:root` + componentes). Está publicado como referencia en https://claude.ai/artifact/FQkx2FnnY2wfH1BgaXAPBE; si cambian tokens o componentes, actualizarlo.
+- Marco: los partials `topbar`, `cliente_header` y `admin_header` emiten `.topbar`, `.rail` y `.sidebar` como hijos directos de `<main class="app-main">` (grilla); el contenido de cada página va en `<section class="shell__body">`.
+- Íconos con `$view->icono('nombre')` (SVG, nunca emojis); estados de Meta con `$view->estadoMeta()`; variaciones y sparklines con `Domain\Tendencia`.
+- Fuentes Montserrat y Hanken Grotesk servidas desde `public/fonts/` (la CSP no permite Google Fonts). Gráficos Chart.js dentro de `.grafico__lienzo` con `maintainAspectRatio: false`.
+- El resumen de Meta Ads es un partial compartido (`partials/meta_resumen.php`) entre el cliente y la vista previa del admin; los datos salen de `DashboardService::resumenMeta()`, que incluye el período anterior para comparar.
+
 ## Convenciones
 
 - `declare(strict_types=1);`, clases `final`, propiedades `readonly` por constructor, namespace `MisterCo\Reports\` (PSR-4 en `src/`).

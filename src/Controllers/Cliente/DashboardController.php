@@ -61,13 +61,7 @@ final class DashboardController
 
         $mesesDisponibles = $service->mesesConDatosDelCliente($clienteId);
         $periodo = PeriodoReporte::desdeRequest($request, $mesesDisponibles);
-        $desde = $periodo->desde;
-        $hasta = $periodo->hasta;
-
-        $totales = $service->totalesGlobales($clienteId, $desde, $hasta);
-        $campanias = $service->porCampania($clienteId, $desde, $hasta);
-        $evolucion = $service->evolucionDiaria($clienteId, $desde, $hasta);
-        $resultadosPorTipo = $service->resultadosPorTipoGlobal($clienteId, $desde, $hasta);
+        $resumen = $service->resumenMeta($clienteId, $periodo);
 
         $permisos = $this->container->get(PermisosService::class);
         $deshabilitadas = $permisos->metricasDeshabilitadas($clienteId);
@@ -85,14 +79,9 @@ final class DashboardController
             'titulo' => 'Mi dashboard',
             'campanias_asignadas_count' => count($campaniasAsignadas),
             'moneda' => $monedaPredominante,
-            'desde' => $desde,
-            'hasta' => $hasta,
             'periodo' => $periodo,
             'meses_disponibles' => $mesesDisponibles,
-            'totales' => $totales,
-            'campanias' => $campanias,
-            'evolucion' => $evolucion,
-            'resultados_por_tipo' => $resultadosPorTipo,
+            'resumen' => $resumen,
             'widgets_visibles' => $widgetsVisibles,
             'widgets_disponibles' => DashboardPreferenciasService::WIDGETS_DISPONIBLES,
             'metricas_deshabilitadas' => $deshabilitadas,

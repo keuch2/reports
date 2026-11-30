@@ -59,7 +59,7 @@ $fmtFecha = static fn (string $f): string => date('d/m/Y', strtotime($f));
         </article>
     <?php endif; ?>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Importaciones recientes</h2>
         <?php if ($recientes === []): ?>
             <p class="muted">Todavía no hay importaciones de Facebook ni de Instagram.</p>

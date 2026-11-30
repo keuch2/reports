@@ -71,6 +71,51 @@ final class PeriodoReporte
         return $this->mes !== null ? http_build_query(['mes' => $this->mes]) : '';
     }
 
+    /**
+     * Período inmediatamente anterior, para comparar: el mes calendario previo si
+     * este es un mes, o un rango de la misma cantidad de días que termina el día
+     * antes de `desde`.
+     *
+     * @return array{0:string, 1:string} [desde, hasta]
+     */
+    public function rangoAnterior(): array
+    {
+        if (!$this->esRango && $this->mes !== null) {
+            $ts = strtotime($this->mes . '-01 -1 month');
+
+            return [date('Y-m-01', $ts), date('Y-m-t', $ts)];
+        }
+
+        $dias = (int) round((strtotime($this->hasta) - strtotime($this->desde)) / 86400);
+        $hastaAnterior = date('Y-m-d', strtotime($this->desde . ' -1 day'));
+
+        return [date('Y-m-d', strtotime($hastaAnterior . " -{$dias} days")), $hastaAnterior];
+    }
+
+    /** Nombre corto del período anterior para las comparaciones ("vs. mayo", "vs. 30 días previos"). */
+    public function etiquetaAnterior(): string
+    {
+        if (!$this->esRango && $this->mes !== null) {
+            return 'vs. ' . self::MESES[(int) date('n', strtotime($this->mes . '-01 -1 month')) - 1];
+        }
+        $dias = (int) round((strtotime($this->hasta) - strtotime($this->desde)) / 86400) + 1;
+
+        return "vs. {$dias} días previos";
+    }
+
+    /** "Junio 2026" o "1 jun – 15 jun 2026". */
+    public function etiqueta(): string
+    {
+        if (!$this->esRango && $this->mes !== null) {
+            return ucfirst(self::MESES[(int) substr($this->mes, 5, 2) - 1]) . ' ' . substr($this->mes, 0, 4);
+        }
+        $corta = static fn (string $f): string => (int) substr($f, 8, 2) . ' ' . substr(self::MESES[(int) substr($f, 5, 2) - 1], 0, 3);
+
+        return $corta($this->desde) . ' – ' . $corta($this->hasta) . ' ' . substr($this->hasta, 0, 4);
+    }
+
+    public const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
     private static function delMes(string $yyyymm): self
     {
         $ts = strtotime($yyyymm . '-01');

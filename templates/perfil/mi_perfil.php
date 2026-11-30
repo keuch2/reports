@@ -44,7 +44,7 @@ $headerPartial = $usuario->esAdmin() ? 'partials/admin_header' : 'partials/clien
         </form>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Cambiar contraseña</h2>
         <?php if ($errores_pass !== []): ?>
             <div class="alert alert--error">
@@ -78,7 +78,7 @@ $headerPartial = $usuario->esAdmin() ? 'partials/admin_header' : 'partials/clien
     </article>
 
     <?php if ($usuario->esAdmin()): ?>
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Seguridad adicional</h2>
         <p class="muted">Recomendamos activar autenticación en 2 pasos.</p>
         <p>

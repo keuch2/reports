@@ -21,7 +21,7 @@ $fmt = fn (float $v) => $mon === 'PYG'
     ? number_format(ceil($v), 0, ',', '.')
     : number_format($v, 2, ',', '.');
 ?>
-<article class="card" style="margin-top:1.5rem">
+<article class="card">
     <h2>Costos del período</h2>
     <table class="table table--costos">
         <tbody>

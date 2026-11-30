@@ -32,7 +32,7 @@ $fmtMoneda = fn ($v) => $mon === 'PYG'
 $fmtNum = static fn ($v) => number_format((float) $v, 0, ',', '.');
 $fmtPct = static fn ($v) => $v === null ? '—' : number_format((float) $v, 2, ',', '.') . '%';
 ?>
-<?= $view->renderPartial('partials/cliente_header', ['usuario' => $usuario]) ?>
+<?= $view->renderPartial('partials/cliente_header', ['usuario' => $usuario, 'seccion' => 'meta', 'campania_activa' => (int) $campania['id']]) ?>
 
 <section class="shell__body">
     <p><a href="<?= $view->e($view->url('/cliente') . '?' . $periodo->query()) ?>">← Volver al dashboard</a></p>
@@ -41,7 +41,7 @@ $fmtPct = static fn ($v) => $v === null ? '—' : number_format((float) $v, 2, '
     <p class="muted">
         Cuenta: <?= $view->e((string) $campania['cuenta_nombre']) ?>
         <?php if ($campania['objetivo']): ?> · Objetivo: <?= $view->e($labelResultados) ?><?php endif; ?>
-        <?php if ($campania['estado']): ?> · Estado: <?= $view->e((string) $campania['estado']) ?><?php endif; ?>
+        <?php if ($campania['estado']): ?> · <?= $view->estadoMeta((string) $campania['estado']) ?><?php endif; ?>
     </p>
 
     <?php if ($meses_disponibles === []): ?>
@@ -114,13 +114,13 @@ $fmtPct = static fn ($v) => $v === null ? '—' : number_format((float) $v, 2, '
     <?php endif; ?>
 
     <?php if (!empty($evolucion ?? [])): ?>
-        <article class="card" style="margin-top:1.5rem">
+        <article class="card">
             <h2>Evolución diaria</h2>
-            <canvas id="grafico-evolucion-campania" height="120"></canvas>
+            <div class="grafico__lienzo"><canvas id="grafico-evolucion-campania"></canvas></div>
         </article>
     <?php endif; ?>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Grupos de anuncios (<?= count($adsets) ?>)</h2>
         <?php if ($adsets === []): ?>
             <p class="muted">No hay grupos de anuncios visibles para este rango.</p>
@@ -156,7 +156,7 @@ $fmtPct = static fn ($v) => $v === null ? '—' : number_format((float) $v, 2, '
                                 <br><small class="muted"><?= $view->e((string) $g['optimization_goal']) ?></small>
                             <?php endif; ?>
                         </td>
-                        <td><?= $view->e((string) ($g['estado'] ?? '—')) ?></td>
+                        <td><?= $view->estadoMeta($g['estado'] ?? null) ?></td>
                         <td class="num"><?= $view->e($mon) ?> <?= $fmtMoneda($g['gasto']) ?></td>
                         <td class="num"><?= $fmtNum($g['impresiones']) ?></td>
                         <td class="num"><?= $fmtNum($g['clicks']) ?></td>
@@ -180,7 +180,7 @@ $fmtPct = static fn ($v) => $v === null ? '—' : number_format((float) $v, 2, '
         <?php endif; ?>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Anuncios</h2>
         <?php $totalAds = array_sum(array_map('count', $anuncios_por_adset)); ?>
         <?php if ($totalAds === 0): ?>
@@ -227,12 +227,14 @@ $fmtPct = static fn ($v) => $v === null ? '—' : number_format((float) $v, 2, '
         data: {
             labels: evolucion.map(e => e.fecha),
             datasets: [
-                { label: 'Gasto (<?= $view->e($mon) ?>)', data: evolucion.map(e => e.gasto), borderColor: '#1a2f6e', backgroundColor: 'rgba(26,47,110,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
-                { label: <?= json_encode($labelResultadosCorto) ?>, data: evolucion.map(e => e.resultados), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
+                { label: 'Gasto (<?= $view->e($mon) ?>)', data: evolucion.map(e => e.gasto), borderColor: '#2128d6', backgroundColor: 'rgba(33,40,214,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
+                { label: <?= json_encode($labelResultadosCorto) ?>, data: evolucion.map(e => e.resultados), borderColor: '#c93a86', backgroundColor: 'rgba(201,58,134,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
             ]
         },
         options: {
             responsive: true,
+            maintainAspectRatio: false,
+            locale: 'es-PY',
             interaction: { mode: 'index', intersect: false },
             scales: {
                 y1: { position: 'left', title: { display: true, text: 'Gasto' }, beginAtZero: true },

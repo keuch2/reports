@@ -102,7 +102,7 @@ $nombres = array_merge(
             <?php if ($d['evolucion'] !== []): ?>
                 <article class="card" style="margin-top:1rem">
                     <h3 style="margin-top:0">Evolución diaria</h3>
-                    <canvas id="grafico-<?= $clave ?>" height="100"></canvas>
+                    <div class="grafico__lienzo"><canvas id="grafico-<?= $clave ?>"></canvas></div>
                 </article>
             <?php endif; ?>
 
@@ -178,12 +178,14 @@ $nombres = array_merge(
             data: {
                 labels: evolucion.map(e => e.fecha),
                 datasets: [
-                    { label: 'Visualizaciones', data: evolucion.map(e => e.visualizaciones), borderColor: '#1a2f6e', backgroundColor: 'rgba(26,47,110,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
-                    { label: 'Interacciones', data: evolucion.map(e => e.interacciones), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
+                    { label: 'Visualizaciones', data: evolucion.map(e => e.visualizaciones), borderColor: '#2128d6', backgroundColor: 'rgba(33,40,214,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
+                    { label: 'Interacciones', data: evolucion.map(e => e.interacciones), borderColor: '#c93a86', backgroundColor: 'rgba(201,58,134,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
                 ]
             },
             options: {
                 responsive: true,
+            maintainAspectRatio: false,
+            locale: 'es-PY',
                 interaction: { mode: 'index', intersect: false },
                 scales: {
                     y1: { position: 'left', title: { display: true, text: 'Visualizaciones' }, beginAtZero: true, ticks: { precision: 0 } },

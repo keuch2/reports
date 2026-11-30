@@ -5,7 +5,7 @@
 ?>
 <div class="auth-card">
     <header class="auth-card__header">
-        <h1 class="auth-card__brand">Mister Co.</h1>
+        <h1 class="auth-card__brand"><img src="<?= $view->url('/img/logo-mister.png') ?>" alt="Mister Co." width="134" height="30"></h1>
         <p class="auth-card__subtitle">Plataforma de Reportes</p>
     </header>
 

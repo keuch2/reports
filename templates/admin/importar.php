@@ -116,7 +116,7 @@
         </article>
     <?php endif; ?>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Importaciones recientes</h2>
         <?php if ($recientes === []): ?>
             <p class="muted">Aún no hay importaciones registradas.</p>

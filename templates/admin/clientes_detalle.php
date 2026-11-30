@@ -37,7 +37,7 @@ $instagramSet = array_flip($redes_instagram_asignadas);
         </div>
         <div style="display:flex;gap:0.5rem;align-items:center">
             <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/dashboard') ?>" class="btn btn--primary">
-                👁️ Ver dashboard del cliente
+                <?= $view->icono('ojo', 16) ?> Ver dashboard del cliente
             </a>
             <?php if ($google_ads_ids_asignadas !== []): ?>
                 <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/google-ads') ?>" class="btn btn--secondary">Google Ads</a>
@@ -89,7 +89,7 @@ $instagramSet = array_flip($redes_instagram_asignadas);
         </form>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Usuario de acceso del cliente</h2>
         <?php if ($usuario_primario === null): ?>
             <p class="muted">Este cliente no tiene un usuario asignado. Eliminá el cliente y créalo de nuevo desde "Nuevo cliente".</p>
@@ -136,7 +136,7 @@ $instagramSet = array_flip($redes_instagram_asignadas);
         <?php endif; ?>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Campañas asignadas (<?= count($campanias_asignadas) ?>)</h2>
         <?php if ($campanias_asignadas === []): ?>
             <p class="muted">Aún no le asignaste ninguna campaña a este cliente. Elegí abajo cuáles podrá ver.</p>
@@ -157,7 +157,7 @@ $instagramSet = array_flip($redes_instagram_asignadas);
         <?php endif; ?>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Asignar campañas</h2>
         <p class="muted">Marcá las campañas que querés que el cliente vea. Las que desmarques se desasignan.</p>
 
@@ -214,14 +214,14 @@ $instagramSet = array_flip($redes_instagram_asignadas);
                     </fieldset>
                 <?php endforeach; ?>
 
-                <div class="form-actions" style="margin-top:1.5rem">
+                <div class="form-actions">
                     <button type="submit" class="btn btn--primary">Guardar asignaciones</button>
                 </div>
             </form>
         <?php endif; ?>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Campañas de Google Ads (<?= count($google_ads_ids_asignadas) ?> asignadas)</h2>
         <p class="muted">Marcá las campañas de Google Ads que el cliente podrá ver en su reporte de Google Ads.</p>
 
@@ -272,14 +272,14 @@ $instagramSet = array_flip($redes_instagram_asignadas);
                         </table>
                     </fieldset>
                 <?php endforeach; ?>
-                <div class="form-actions" style="margin-top:1.5rem">
+                <div class="form-actions">
                     <button type="submit" class="btn btn--primary">Guardar campañas de Google Ads</button>
                 </div>
             </form>
         <?php endif; ?>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Google Analytics (<?= count($ga4_ids_asignadas) ?> asignadas)</h2>
         <p class="muted">Marcá las propiedades (sitios web) de Google Analytics que el cliente podrá ver.</p>
 
@@ -302,14 +302,14 @@ $instagramSet = array_flip($redes_instagram_asignadas);
                     <?php endforeach; ?>
                     </tbody>
                 </table>
-                <div class="form-actions" style="margin-top:1.5rem">
+                <div class="form-actions">
                     <button type="submit" class="btn btn--primary">Guardar propiedades de Analytics</button>
                 </div>
             </form>
         <?php endif; ?>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Facebook e Instagram (<?= count($redes_paginas_asignadas) + count($redes_instagram_asignadas) ?> asignadas)</h2>
         <p class="muted">Marcá las páginas de Facebook y cuentas de Instagram cuyas analíticas podrá ver el cliente.</p>
 
@@ -345,7 +345,7 @@ $instagramSet = array_flip($redes_instagram_asignadas);
                     <?php endforeach; ?>
                     </tbody>
                 </table>
-                <div class="form-actions" style="margin-top:1.5rem">
+                <div class="form-actions">
                     <button type="submit" class="btn btn--primary">Guardar Facebook e Instagram</button>
                 </div>
             </form>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MisterCo\Reports\Services;
 
 use MisterCo\Reports\Core\Database;
+use MisterCo\Reports\Domain\PeriodoReporte;
 use RuntimeException;
 
 /**
@@ -319,15 +320,34 @@ final class DashboardService
         [$camsPlaceholders, $camsParams] = $this->placeholders($idsCampanias, 'cam');
         [$exclAnunciosSql, $anunciosParams] = $this->fragmentoAnunciosOcultosGlobal($clienteId);
 
+        // Los resultados se clasifican por tipo igual que en porCampania() /
+        // ejecutarResultadosPorTipo(): optimization_goal del adset, o el objetivo de la campaña.
         return $this->db->select(
             "SELECT
                 ms.fecha,
                 COALESCE(SUM(ms.gasto), 0) AS gasto,
                 COALESCE(SUM(ms.impresiones), 0) AS impresiones,
-                COALESCE(SUM(ms.clicks_totales), 0) AS clicks
+                COALESCE(SUM(ms.clicks_totales), 0) AS clicks,
+                COALESCE(SUM(CASE
+                    WHEN cs.optimization_goal IN ('CONVERSATIONS','REPLIES') THEN ms.conversaciones
+                    WHEN cs.optimization_goal IS NULL AND c.objetivo = 'MESSAGES' THEN ms.conversaciones
+                    ELSE 0 END), 0) AS conversaciones,
+                COALESCE(SUM(CASE
+                    WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') THEN ms.leads
+                    WHEN cs.optimization_goal IS NULL AND c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN ms.leads
+                    ELSE 0 END), 0) AS leads,
+                COALESCE(SUM(CASE
+                    WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN ms.interacciones
+                    WHEN cs.optimization_goal IS NULL AND c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN ms.interacciones
+                    ELSE 0 END), 0) AS interacciones,
+                COALESCE(SUM(CASE
+                    WHEN cs.optimization_goal IN ('LANDING_PAGE_VIEWS','LINK_CLICKS') THEN ms.landing_page_views
+                    WHEN cs.optimization_goal IS NULL AND c.objetivo IN ('OUTCOME_TRAFFIC','LINK_CLICKS') THEN ms.landing_page_views
+                    ELSE 0 END), 0) AS visitas
               FROM metricas_snapshots ms
               JOIN anuncios a ON a.id = ms.entidad_id AND ms.nivel = 'ad'
               JOIN conjuntos_anuncios cs ON cs.id = a.conjunto_anuncios_id
+              JOIN campanias c ON c.id = cs.campania_id
              WHERE cs.campania_id IN ({$camsPlaceholders})
                AND ms.fecha BETWEEN :desde AND :hasta
                {$exclAnunciosSql}
@@ -335,6 +355,35 @@ final class DashboardService
           ORDER BY ms.fecha",
             array_merge(['desde' => $desde, 'hasta' => $hasta], $camsParams, $anunciosParams)
         );
+    }
+
+    /**
+     * Todo lo que muestra el resumen de Meta Ads de un cliente para un período,
+     * más los mismos totales del período anterior para las comparaciones.
+     * Lo usan el dashboard del cliente y la vista previa del admin.
+     *
+     * @return array{totales: array<string,mixed>, totales_anterior: array<string,mixed>,
+     *     resultados_por_tipo: list<array{tipo:string, cantidad:int, gasto:float, costo:?float}>,
+     *     resultados_anterior: array<string, array{tipo:string, cantidad:int, gasto:float, costo:?float}>,
+     *     campanias: list<array<string,mixed>>, evolucion: list<array<string,mixed>>}
+     */
+    public function resumenMeta(int $clienteId, PeriodoReporte $periodo): array
+    {
+        [$desdeAnterior, $hastaAnterior] = $periodo->rangoAnterior();
+
+        $resultadosAnterior = [];
+        foreach ($this->resultadosPorTipoGlobal($clienteId, $desdeAnterior, $hastaAnterior) as $r) {
+            $resultadosAnterior[$r['tipo']] = $r;
+        }
+
+        return [
+            'totales' => $this->totalesGlobales($clienteId, $periodo->desde, $periodo->hasta),
+            'totales_anterior' => $this->totalesGlobales($clienteId, $desdeAnterior, $hastaAnterior),
+            'resultados_por_tipo' => $this->resultadosPorTipoGlobal($clienteId, $periodo->desde, $periodo->hasta),
+            'resultados_anterior' => $resultadosAnterior,
+            'campanias' => $this->porCampania($clienteId, $periodo->desde, $periodo->hasta),
+            'evolucion' => $this->evolucionDiaria($clienteId, $periodo->desde, $periodo->hasta),
+        ];
     }
 
     /**

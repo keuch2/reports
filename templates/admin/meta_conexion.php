@@ -26,9 +26,9 @@
     <?php if ($tiene_token && $dias_vencimiento !== null && $dias_vencimiento <= 10): ?>
         <div class="alert <?= $dias_vencimiento < 0 ? 'alert--error' : 'alert--warning' ?>">
             <?php if ($dias_vencimiento < 0): ?>
-                ⚠ El acceso a Meta <strong>venció</strong>. Reconectá la cuenta para poder importar datos.
+                <?= $view->icono('alerta', 16) ?> El acceso a Meta <strong>venció</strong>. Reconectá la cuenta para poder importar datos.
             <?php else: ?>
-                ⚠ El acceso a Meta vence en <strong><?= (int) $dias_vencimiento ?> día<?= $dias_vencimiento === 1 ? '' : 's' ?></strong>
+                <?= $view->icono('alerta', 16) ?> El acceso a Meta vence en <strong><?= (int) $dias_vencimiento ?> día<?= $dias_vencimiento === 1 ? '' : 's' ?></strong>
                 (el <?= $view->e($vence_en?->format('d/m/Y') ?? '') ?>). Reconectá para renovarlo.
             <?php endif; ?>
         </div>
@@ -39,7 +39,7 @@
 
         <?php if ($tiene_token): ?>
             <p>
-                ✅ Hay una conexión activa.
+                <?= $view->icono('check', 16) ?> Hay una conexión activa.
                 <?php if ($vence_en !== null): ?>
                     <span class="muted">El acceso vence el <?= $view->e($vence_en->format('d/m/Y')) ?>.</span>
                 <?php else: ?>
@@ -53,7 +53,7 @@
         <?php if ($oauth_disponible): ?>
             <p style="margin-top:1rem">
                 <a href="<?= $view->url('/admin/meta/oauth/iniciar') ?>" class="btn btn--primary" style="background:#1877F2;border-color:#1877F2">
-                    <?= $tiene_token ? '🔄 Reconectar con Facebook' : 'Conectar con Facebook' ?>
+                    <?= $tiene_token ? 'Reconectar con Facebook' : 'Conectar con Facebook' ?>
                 </a>
             </p>
             <p class="muted" style="font-size:0.85rem">
@@ -83,7 +83,7 @@
             </form>
         <?php endif; ?>
 
-        <details style="margin-top:1.5rem">
+        <details>
             <summary class="muted" style="cursor:pointer">Avanzado: conectar con token de System User</summary>
             <p class="muted" style="margin-top:0.75rem;font-size:0.85rem">
                 Alternativa técnica: generá un token de System User en el Business Manager
@@ -104,7 +104,7 @@
         </details>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Cuentas publicitarias sincronizadas (<?= count($cuentas) ?>)</h2>
         <?php if ($cuentas === []): ?>
             <p class="muted">Aún no se importaron cuentas. Conectá la cuenta arriba.</p>
@@ -133,7 +133,7 @@
             </table>
         <?php endif; ?>
     </article>
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <div class="header-row">
             <h2 style="margin:0">Páginas de Facebook e Instagram (<?= count($paginas) ?>)</h2>
             <?php if ($tiene_token): ?>

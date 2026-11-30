@@ -72,13 +72,13 @@ $nPropiedades = count($propiedades_asignadas);
         </p>
 
         <?php if ($evolucion !== []): ?>
-            <article class="card" style="margin-top:1.5rem">
+            <article class="card">
                 <h2>Evolución diaria</h2>
-                <canvas id="grafico-analytics" height="110"></canvas>
+                <div class="grafico__lienzo"><canvas id="grafico-analytics"></canvas></div>
             </article>
         <?php endif; ?>
 
-        <article class="card" style="margin-top:1.5rem">
+        <article class="card">
             <h2>Canales de tráfico</h2>
             <?php if ($canales === []): ?>
                 <p class="muted">Sin datos por canal para este período.</p>
@@ -111,7 +111,7 @@ $nPropiedades = count($propiedades_asignadas);
         </article>
 
         <?php if (count($por_propiedad) > 1): ?>
-            <article class="card" style="margin-top:1.5rem">
+            <article class="card">
                 <h2>Por sitio</h2>
                 <table class="table">
                     <thead>
@@ -144,12 +144,14 @@ $nPropiedades = count($propiedades_asignadas);
         data: {
             labels: evolucion.map(e => e.fecha),
             datasets: [
-                { label: 'Sesiones', data: evolucion.map(e => e.sesiones), borderColor: '#1a2f6e', backgroundColor: 'rgba(26,47,110,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
-                { label: 'Eventos clave', data: evolucion.map(e => e.eventos_clave), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
+                { label: 'Sesiones', data: evolucion.map(e => e.sesiones), borderColor: '#2128d6', backgroundColor: 'rgba(33,40,214,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
+                { label: 'Eventos clave', data: evolucion.map(e => e.eventos_clave), borderColor: '#c93a86', backgroundColor: 'rgba(201,58,134,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
             ]
         },
         options: {
             responsive: true,
+            maintainAspectRatio: false,
+            locale: 'es-PY',
             interaction: { mode: 'index', intersect: false },
             scales: {
                 y1: { position: 'left', title: { display: true, text: 'Sesiones' }, beginAtZero: true, ticks: { precision: 0 } },

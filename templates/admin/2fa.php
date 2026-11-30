@@ -52,7 +52,7 @@
         <?php endif; ?>
 
         <?php if ($backup_codes !== null): ?>
-            <h3 style="margin-top:1.5rem">Códigos de backup</h3>
+            <h3>Códigos de backup</h3>
             <div class="alert alert--warning">
                 <strong>Guardalos ahora. No se mostrarán de nuevo.</strong>
                 Sirven para entrar si perdés acceso a la app.

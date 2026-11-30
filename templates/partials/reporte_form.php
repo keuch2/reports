@@ -62,7 +62,7 @@ $formatMes = static function (string $yyyymm) use ($mesesNombre): string {
 
         <div class="form-actions">
             <a href="<?= $view->e($cancelar_url) ?>" class="btn btn--link">Cancelar</a>
-            <button type="submit" class="btn btn--primary">📄 Descargar PDF</button>
+            <button type="submit" class="btn btn--primary"><?= $view->icono('descargar', 16) ?> Descargar PDF</button>
         </div>
     </form>
 </article>

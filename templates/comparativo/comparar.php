@@ -97,13 +97,13 @@ $urlDashboard = $view->url($es_admin ? '/admin/clientes/' . ((int) $cliente['id'
         $b = $comparacion['b'];
     ?>
         <?php if (!$comparacion['misma_moneda']): ?>
-            <div class="alert alert--warning" style="margin-top:1.5rem">
+            <div class="alert alert--warning">
                 Las campañas usan monedas distintas (<?= $view->e($a['moneda']) ?> y <?= $view->e($b['moneda']) ?>):
                 los montos no son directamente comparables.
             </div>
         <?php endif; ?>
 
-        <div class="comparativo-grid" style="margin-top:1.5rem">
+        <div class="comparativo-grid">
             <?php foreach (['A' => $a, 'B' => $b] as $letra => $l): ?>
                 <article class="card">
                     <span class="kpi__label"><?= $letra ?> · <?= $view->e($l['plataforma']) ?></span>
@@ -117,7 +117,7 @@ $urlDashboard = $view->url($es_admin ? '/admin/clientes/' . ((int) $cliente['id'
             <?php endforeach; ?>
         </div>
 
-        <article class="card" style="margin-top:1.5rem">
+        <article class="card">
             <h2>Resultados comparados</h2>
             <table class="table">
                 <thead>
@@ -144,12 +144,12 @@ $urlDashboard = $view->url($es_admin ? '/admin/clientes/' . ((int) $cliente['id'
             </p>
         </article>
 
-        <div class="comparativo-grid" style="margin-top:1.5rem">
-            <article class="card"><h2>Inversión por día</h2><canvas id="grafico-comp-gasto" height="160"></canvas></article>
-            <article class="card"><h2>Resultados por día</h2><canvas id="grafico-comp-resultados" height="160"></canvas></article>
+        <div class="comparativo-grid">
+            <article class="card"><h2>Inversión por día</h2><div class="grafico__lienzo"><canvas id="grafico-comp-gasto"></canvas></div></article>
+            <article class="card"><h2>Resultados por día</h2><div class="grafico__lienzo"><canvas id="grafico-comp-resultados"></canvas></div></article>
         </div>
 
-        <article class="card" style="margin-top:1.5rem">
+        <article class="card">
             <h2>Exportar PDF</h2>
             <form method="POST" action="<?= $view->url($base . '/reporte.pdf') ?>" class="form-stack">
                 <?= $view->csrfField() ?>
@@ -166,7 +166,7 @@ $urlDashboard = $view->url($es_admin ? '/admin/clientes/' . ((int) $cliente['id'
                     <input type="checkbox" name="marca_de_agua" value="1">
                     <span>Marca de agua "CONFIDENCIAL" en el PDF</span>
                 </label>
-                <p><button type="submit" class="btn btn--primary">📄 Descargar PDF</button></p>
+                <p><button type="submit" class="btn btn--primary"><?= $view->icono('descargar', 16) ?> Descargar PDF</button></p>
             </form>
         </article>
     <?php endif; ?>
@@ -217,12 +217,14 @@ $urlDashboard = $view->url($es_admin ? '/admin/clientes/' . ((int) $cliente['id'
             data: {
                 labels: labels,
                 datasets: [
-                    { label: 'A', data: a.map(function (e) { return e[campo]; }), borderColor: '#1a2f6e', backgroundColor: 'rgba(26,47,110,0.08)', tension: 0.3, fill: true, fechas: fechas(a) },
-                    { label: 'B', data: b.map(function (e) { return e[campo]; }), borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.08)', tension: 0.3, fill: true, fechas: fechas(b) }
+                    { label: 'A', data: a.map(function (e) { return e[campo]; }), borderColor: '#2128d6', backgroundColor: 'rgba(33,40,214,0.08)', tension: 0.3, fill: true, fechas: fechas(a) },
+                    { label: 'B', data: b.map(function (e) { return e[campo]; }), borderColor: '#c93a86', backgroundColor: 'rgba(201,58,134,0.08)', tension: 0.3, fill: true, fechas: fechas(b) }
                 ]
             },
             options: {
                 responsive: true,
+            maintainAspectRatio: false,
+            locale: 'es-PY',
                 interaction: { mode: 'index', intersect: false },
                 scales: { y: { beginAtZero: true } },
                 plugins: { tooltip: { callbacks: {

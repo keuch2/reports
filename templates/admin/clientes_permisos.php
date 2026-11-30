@@ -26,7 +26,7 @@
             <a href="<?= $view->url('/admin/clientes/' . ((int) $cliente['id'])) ?>">Asigná campañas primero</a>.
         </div>
     <?php else: ?>
-        <h2 style="margin-top:1.5rem">Anuncios ocultos por campaña</h2>
+        <h2>Anuncios ocultos por campaña</h2>
         <p class="muted">Marcá los anuncios que NO querés que el cliente vea dentro de cada campaña asignada (ej. creativos en testing).</p>
 
         <?php foreach ($campanias_asignadas as $cam): ?>
@@ -76,7 +76,7 @@
         <?php endforeach; ?>
     <?php endif; ?>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Métricas habilitadas para este cliente</h2>
         <p class="muted">Marcá las que querés <strong>deshabilitar</strong>. Aplican a dashboard y PDFs.</p>
         <form method="POST" action="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/permisos/metricas') ?>">

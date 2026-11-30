@@ -15,6 +15,11 @@
  * @var \MisterCo\Reports\Domain\PeriodoReporte|null $periodo
  */
 
+// El cliente navega sus fuentes desde el riel; las pestañas quedan para la vista previa del admin.
+if (!$es_admin) {
+    return;
+}
+
 $base = $es_admin ? '/admin/clientes/' . $cliente_id : '/cliente';
 $pestanas = [
     'meta' => ['Meta Ads', $es_admin ? $base . '/dashboard' : $base],

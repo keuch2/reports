@@ -23,7 +23,7 @@
         <h2>Conexión</h2>
 
         <?php if ($tiene_token): ?>
-            <p>✅ Conectado<?= $email_conectado !== null ? ' como <strong>' . $view->e($email_conectado) . '</strong>' : '' ?>.</p>
+            <p><?= $view->icono('check', 16) ?> Conectado<?= $email_conectado !== null ? ' como <strong>' . $view->e($email_conectado) . '</strong>' : '' ?>.</p>
         <?php else: ?>
             <p class="muted">Todavía no hay ninguna cuenta de Google conectada.</p>
         <?php endif; ?>
@@ -39,7 +39,7 @@
         <?php if ($oauth_disponible): ?>
             <p style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap">
                 <a href="<?= $view->url('/admin/google/oauth/iniciar') ?>" class="btn btn--primary">
-                    <?= $tiene_token ? '🔄 Reconectar con Google' : 'Conectar con Google' ?>
+                    <?= $tiene_token ? 'Reconectar con Google' : 'Conectar con Google' ?>
                 </a>
             </p>
             <p class="muted" style="font-size:0.85rem">
@@ -75,12 +75,12 @@
     </article>
 
     <?php if ($tiene_token && ($cuentas_ads !== [] || $propiedades_ga4 !== [])): ?>
-        <p style="margin-top:1.5rem">
+        <p>
             <a href="<?= $view->url('/admin/importar/google') ?>" class="btn btn--primary">Importar datos de Google →</a>
         </p>
     <?php endif; ?>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Cuentas de Google Ads (<?= count($cuentas_ads) ?>)</h2>
         <?php if ($cuentas_ads === []): ?>
             <p class="muted">Sin cuentas sincronizadas.</p>
@@ -102,7 +102,7 @@
         <?php endif; ?>
     </article>
 
-    <article class="card" style="margin-top:1.5rem">
+    <article class="card">
         <h2>Propiedades de Google Analytics (<?= count($propiedades_ga4) ?>)</h2>
         <?php if ($propiedades_ga4 === []): ?>
             <p class="muted">Sin propiedades sincronizadas.</p>

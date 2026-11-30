@@ -69,13 +69,13 @@ $hayValor = (float) ($totales['valor_conversiones'] ?? 0) > 0;
         </div>
 
         <?php if ($evolucion !== []): ?>
-            <article class="card" style="margin-top:1.5rem">
+            <article class="card">
                 <h2>Evolución diaria</h2>
-                <canvas id="grafico-google-ads" height="110"></canvas>
+                <div class="grafico__lienzo"><canvas id="grafico-google-ads"></canvas></div>
             </article>
         <?php endif; ?>
 
-        <article class="card" style="margin-top:1.5rem">
+        <article class="card">
             <h2>Campañas (<?= count($campanias) ?>)</h2>
             <?php if ($campanias === []): ?>
                 <p class="muted">No hay datos para el rango <?= $view->e($periodo->desde) ?> → <?= $view->e($periodo->hasta) ?>.</p>
@@ -128,12 +128,14 @@ $hayValor = (float) ($totales['valor_conversiones'] ?? 0) > 0;
         data: {
             labels: evolucion.map(e => e.fecha),
             datasets: [
-                { label: 'Inversión (<?= $view->e($mon) ?>)', data: evolucion.map(e => e.gasto), borderColor: '#1a2f6e', backgroundColor: 'rgba(26,47,110,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
-                { label: 'Clics', data: evolucion.map(e => e.clicks), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
+                { label: 'Inversión (<?= $view->e($mon) ?>)', data: evolucion.map(e => e.gasto), borderColor: '#2128d6', backgroundColor: 'rgba(33,40,214,0.08)', tension: 0.3, yAxisID: 'y1', fill: true },
+                { label: 'Clics', data: evolucion.map(e => e.clicks), borderColor: '#c93a86', backgroundColor: 'rgba(201,58,134,0.08)', tension: 0.3, yAxisID: 'y2', fill: true }
             ]
         },
         options: {
             responsive: true,
+            maintainAspectRatio: false,
+            locale: 'es-PY',
             interaction: { mode: 'index', intersect: false },
             scales: {
                 y1: { position: 'left', title: { display: true, text: 'Inversión' }, beginAtZero: true },

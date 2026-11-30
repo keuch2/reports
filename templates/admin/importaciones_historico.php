@@ -62,7 +62,7 @@
                                     <?= $view->csrfField() ?>
                                     <button type="submit" class="btn btn--link"
                                         onclick="return confirm('Borrar los snapshots de esta importación?\n\nSe eliminan las métricas del rango <?= $view->e((string) $i['rango_inicio']) ?> → <?= $view->e((string) $i['rango_fin']) ?> para esta cuenta.\n\nLas campañas y anuncios quedan; volvé a importar el mismo rango para repoblar.');">
-                                        🗑️ Borrar datos
+                                        <?= $view->icono('borrar', 16) ?> Borrar datos
                                     </button>
                                 </form>
                             <?php endif; ?>
