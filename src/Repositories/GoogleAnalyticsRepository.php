@@ -29,8 +29,11 @@ final class GoogleAnalyticsRepository
     public function listarPropiedades(): array
     {
         return $this->db->select(
-            'SELECT id, property_id, nombre, cuenta_nombre, moneda, zona_horaria, ultima_sincronizacion_en
-               FROM ga4_propiedades ORDER BY cuenta_nombre, nombre'
+            'SELECT gp.id, gp.property_id, gp.nombre, gp.cuenta_nombre, gp.moneda, gp.zona_horaria, gp.ultima_sincronizacion_en,
+                    gp.conexion_id, cx.nombre AS conexion_nombre
+               FROM ga4_propiedades gp
+          LEFT JOIN conexiones cx ON cx.id = gp.conexion_id
+           ORDER BY gp.cuenta_nombre, gp.nombre'
         );
     }
 
@@ -38,20 +41,22 @@ final class GoogleAnalyticsRepository
     public function buscarPropiedad(int $id): ?array
     {
         return $this->db->selectOne(
-            'SELECT id, property_id, nombre, cuenta_nombre, moneda, zona_horaria FROM ga4_propiedades WHERE id = :id',
+            'SELECT id, property_id, nombre, cuenta_nombre, moneda, zona_horaria, conexion_id FROM ga4_propiedades WHERE id = :id',
             ['id' => $id]
         );
     }
 
-    public function upsertPropiedad(string $propertyId, string $nombre, ?string $cuentaNombre, ?string $moneda, ?string $zonaHoraria): void
+    /** La conexión que la sincroniza pasa a ser la que se usa para importarla. */
+    public function upsertPropiedad(string $propertyId, string $nombre, ?string $cuentaNombre, ?string $moneda, ?string $zonaHoraria, ?int $conexionId = null): void
     {
         $this->db->execute(
-            'INSERT INTO ga4_propiedades (property_id, nombre, cuenta_nombre, moneda, zona_horaria)
-                  VALUES (:p, :n, :c, :m, :tz)
+            'INSERT INTO ga4_propiedades (property_id, nombre, cuenta_nombre, moneda, zona_horaria, conexion_id)
+                  VALUES (:p, :n, :c, :m, :tz, :cx)
                   ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), cuenta_nombre = VALUES(cuenta_nombre),
                                           moneda = COALESCE(VALUES(moneda), moneda),
-                                          zona_horaria = COALESCE(VALUES(zona_horaria), zona_horaria)',
-            ['p' => $propertyId, 'n' => $nombre, 'c' => $cuentaNombre, 'm' => $moneda, 'tz' => $zonaHoraria]
+                                          zona_horaria = COALESCE(VALUES(zona_horaria), zona_horaria),
+                                          conexion_id = COALESCE(VALUES(conexion_id), conexion_id)',
+            ['p' => $propertyId, 'n' => $nombre, 'c' => $cuentaNombre, 'm' => $moneda, 'tz' => $zonaHoraria, 'cx' => $conexionId]
         );
     }
 

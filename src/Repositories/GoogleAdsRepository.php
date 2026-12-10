@@ -25,8 +25,11 @@ final class GoogleAdsRepository
     public function listarCuentas(): array
     {
         return $this->db->select(
-            'SELECT id, customer_id, nombre, moneda, zona_horaria, login_customer_id, ultima_sincronizacion_en
-               FROM google_ads_cuentas ORDER BY nombre'
+            'SELECT ca.id, ca.customer_id, ca.nombre, ca.moneda, ca.zona_horaria, ca.login_customer_id, ca.ultima_sincronizacion_en,
+                    ca.conexion_id, cx.nombre AS conexion_nombre
+               FROM google_ads_cuentas ca
+          LEFT JOIN conexiones cx ON cx.id = ca.conexion_id
+           ORDER BY ca.nombre'
         );
     }
 
@@ -34,21 +37,23 @@ final class GoogleAdsRepository
     public function buscarCuenta(int $id): ?array
     {
         return $this->db->selectOne(
-            'SELECT id, customer_id, nombre, moneda, zona_horaria, login_customer_id
+            'SELECT id, customer_id, nombre, moneda, zona_horaria, login_customer_id, conexion_id
                FROM google_ads_cuentas WHERE id = :id',
             ['id' => $id]
         );
     }
 
-    public function upsertCuenta(string $customerId, string $nombre, ?string $moneda, ?string $zonaHoraria, ?string $loginCustomerId): void
+    /** La conexión que la sincroniza pasa a ser la que se usa para importarla. */
+    public function upsertCuenta(string $customerId, string $nombre, ?string $moneda, ?string $zonaHoraria, ?string $loginCustomerId, ?int $conexionId = null): void
     {
         $this->db->execute(
-            'INSERT INTO google_ads_cuentas (customer_id, nombre, moneda, zona_horaria, login_customer_id)
-                  VALUES (:cid, :n, :m, :tz, :login)
+            'INSERT INTO google_ads_cuentas (customer_id, nombre, moneda, zona_horaria, login_customer_id, conexion_id)
+                  VALUES (:cid, :n, :m, :tz, :login, :cx)
                   ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), moneda = VALUES(moneda),
                                           zona_horaria = VALUES(zona_horaria),
-                                          login_customer_id = VALUES(login_customer_id)',
-            ['cid' => $customerId, 'n' => $nombre, 'm' => $moneda, 'tz' => $zonaHoraria, 'login' => $loginCustomerId]
+                                          login_customer_id = VALUES(login_customer_id),
+                                          conexion_id = COALESCE(VALUES(conexion_id), conexion_id)',
+            ['cid' => $customerId, 'n' => $nombre, 'm' => $moneda, 'tz' => $zonaHoraria, 'login' => $loginCustomerId, 'cx' => $conexionId]
         );
     }
 

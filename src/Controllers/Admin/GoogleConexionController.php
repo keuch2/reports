@@ -21,8 +21,9 @@ use MisterCo\Reports\Services\Google\GoogleTokenService;
 use Throwable;
 
 /**
- * Conexión con Google (OAuth), sincronización de cuentas de Google Ads y
- * propiedades GA4, e importación on-demand de métricas.
+ * Conexiones con Google (OAuth; se pueden conectar varias cuentas de Google),
+ * sincronización de cuentas de Google Ads y propiedades GA4 de cada una, e
+ * importación on-demand de métricas con la conexión de cada propiedad/cuenta.
  */
 final class GoogleConexionController
 {
@@ -38,16 +39,24 @@ final class GoogleConexionController
         $tokenService = $this->container->get(GoogleTokenService::class);
         $oauth = $this->container->get(GoogleOAuthService::class);
 
+        $conexiones = $tokenService->conexiones();
+        $cuentasAds = $this->container->get(GoogleAdsRepository::class)->listarCuentas();
+        $propiedades = $this->container->get(GoogleAnalyticsRepository::class)->listarPropiedades();
+        $contar = static fn (array $filas, int $id): int => count(array_filter($filas, static fn ($f) => (int) $f['conexion_id'] === $id));
+        foreach ($conexiones as $i => $c) {
+            $conexiones[$i]['propiedades_ga4'] = $contar($propiedades, (int) $c['id']);
+            $conexiones[$i]['cuentas_ads'] = $contar($cuentasAds, (int) $c['id']);
+        }
+
         return Response::html($this->container->get(View::class)->render('admin/google_conexion', [
             'usuario' => $request->attributes['usuario'],
             'titulo' => 'Google Ads y Analytics',
-            'tiene_token' => $tokenService->tieneToken(),
-            'email_conectado' => $tokenService->emailConectado(),
+            'conexiones' => $conexiones,
             'ads_disponible' => $tokenService->adsDisponible(),
             'oauth_disponible' => $oauth->configurado(),
             'oauth_redirect_uri' => $oauth->redirectUri(),
-            'cuentas_ads' => $this->container->get(GoogleAdsRepository::class)->listarCuentas(),
-            'propiedades_ga4' => $this->container->get(GoogleAnalyticsRepository::class)->listarPropiedades(),
+            'cuentas_ads' => $cuentasAds,
+            'propiedades_ga4' => $propiedades,
             'error' => $session->getFlash('error'),
             'success' => $session->getFlash('success'),
         ]));
@@ -127,22 +136,28 @@ final class GoogleConexionController
             return Response::redirect('/admin/google');
         }
 
-        $tokenService->guardarToken($refresh, $email, $usuario->id);
+        $conexionId = $tokenService->guardarConexion($refresh, $email, $usuario->id);
         $this->container->get(AuditService::class)->registrar(
-            'google.oauth_conectado', $usuario, $request->ip, $request->userAgent, 'google_token', null,
+            'google.oauth_conectado', $usuario, $request->ip, $request->userAgent, 'google_conexion', (string) $conexionId,
             ['email' => $email]
         );
 
-        $session->flash('success', 'Cuenta de Google conectada' . ($email !== null ? " ({$email})" : '') . '. ' . $this->sincronizarYResumir());
+        try {
+            $session->flash('success', 'Cuenta de Google conectada' . ($email !== null ? " ({$email})" : '') . '. ' . $this->sincronizarYResumir($conexionId));
+        } catch (GoogleApiException $e) {
+            $session->flash('error', 'Cuenta conectada, pero falló la sincronización: ' . $this->mensajeError($e));
+        }
 
         return Response::redirect('/admin/google');
     }
 
+    /** Sincroniza todas las cuentas de Google conectadas, o solo `conexion_id`. */
     public function sincronizar(Request $request): Response
     {
         $session = $this->container->get(Session::class);
+        $conexionId = (int) $request->input('conexion_id', 0);
         try {
-            $session->flash('success', $this->sincronizarYResumir());
+            $session->flash('success', $this->sincronizarYResumir($conexionId > 0 ? $conexionId : null));
         } catch (GoogleApiException $e) {
             $session->flash('error', $this->mensajeError($e));
         }
@@ -150,15 +165,30 @@ final class GoogleConexionController
         return Response::redirect('/admin/google');
     }
 
+    /**
+     * Elimina una cuenta de Google conectada. Sus propiedades y cuentas de Ads
+     * conservan los datos importados, pero no se pueden volver a importar hasta
+     * que otra cuenta conectada con acceso las sincronice.
+     */
     public function desconectar(Request $request): Response
     {
         /** @var Usuario $usuario */
         $usuario = $request->attributes['usuario'];
-        $this->container->get(GoogleTokenService::class)->borrarToken();
+        $session = $this->container->get(Session::class);
+        $tokenService = $this->container->get(GoogleTokenService::class);
+        $conexion = $tokenService->conexion((int) $request->input('conexion_id', 0));
+        if ($conexion === null) {
+            $session->flash('error', 'Esa cuenta de Google no está conectada.');
+
+            return Response::redirect('/admin/google');
+        }
+
+        $tokenService->borrarConexion((int) $conexion['id']);
         $this->container->get(AuditService::class)->registrar(
-            'google.token_desconectado', $usuario, $request->ip, $request->userAgent, 'google_token'
+            'google.token_desconectado', $usuario, $request->ip, $request->userAgent, 'google_conexion', (string) $conexion['id'],
+            ['email' => $conexion['nombre']]
         );
-        $this->container->get(Session::class)->flash('success', 'Conexión con Google eliminada.');
+        $session->flash('success', "Se desconectó {$conexion['nombre']}. Sus datos importados se conservan.");
 
         return Response::redirect('/admin/google');
     }
@@ -213,10 +243,11 @@ final class GoogleConexionController
         return Response::redirect('/admin/importar/google');
     }
 
-    private function sincronizarYResumir(): string
+    private function sincronizarYResumir(?int $conexionId = null): string
     {
-        $r = $this->container->get(GoogleImportacionService::class)->sincronizar();
-        $msg = "Se sincronizaron {$r['cuentas_ads']} cuentas de Google Ads y {$r['propiedades_ga4']} propiedades de Google Analytics.";
+        $r = $this->container->get(GoogleImportacionService::class)->sincronizar($conexionId);
+        $msg = "Se sincronizaron {$r['cuentas_ads']} cuentas de Google Ads y {$r['propiedades_ga4']} propiedades de Google Analytics"
+            . ($r['conexiones'] > 1 ? " de {$r['conexiones']} cuentas de Google." : '.');
         if ($r['avisos'] !== []) {
             $msg .= ' Avisos: ' . implode(' · ', $r['avisos']);
         }

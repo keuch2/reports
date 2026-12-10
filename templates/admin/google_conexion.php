@@ -1,8 +1,7 @@
 <?php
 /** @var \MisterCo\Reports\Core\View $view */
 /** @var \MisterCo\Reports\Domain\Usuario $usuario */
-/** @var bool $tiene_token */
-/** @var string|null $email_conectado */
+/** @var list<array<string,mixed>> $conexiones Cuentas de Google conectadas, con propiedades_ga4 y cuentas_ads. */
 /** @var bool $ads_disponible */
 /** @var bool $oauth_disponible */
 /** @var string $oauth_redirect_uri */
@@ -10,6 +9,8 @@
 /** @var list<array<string,mixed>> $propiedades_ga4 */
 /** @var string|null $error */
 /** @var string|null $success */
+$tiene_token = $conexiones !== [];
+$fecha = static fn (?string $f): string => $f ? date('d/m/Y H:i', strtotime($f)) : '—';
 ?>
 <?= $view->renderPartial('partials/admin_header', ['usuario' => $usuario, 'seccion' => 'google']) ?>
 
@@ -19,13 +20,56 @@
     <?php if ($error): ?><div class="alert alert--error"><?= $view->e((string) $error) ?></div><?php endif; ?>
     <?php if ($success): ?><div class="alert alert--success"><?= $view->e((string) $success) ?></div><?php endif; ?>
 
-    <article class="card">
-        <h2>Conexión</h2>
+    <article class="card card--tabla">
+        <div class="card__cabecera">
+            <div>
+                <h2>Cuentas de Google conectadas <span class="contador"><?= count($conexiones) ?></span></h2>
+                <p class="muted">Conectá todas las cuentas de Google que tengan acceso a propiedades de Analytics o cuentas de Google Ads. Cada propiedad se importa con la cuenta que la encontró.</p>
+            </div>
+            <?php if ($oauth_disponible): ?>
+                <a href="<?= $view->url('/admin/google/oauth/iniciar') ?>" class="btn btn--primary">
+                    <?= $tiene_token ? '+ Conectar otra cuenta de Google' : 'Conectar con Google' ?>
+                </a>
+            <?php endif; ?>
+        </div>
 
-        <?php if ($tiene_token): ?>
-            <p><?= $view->icono('check', 16) ?> Conectado<?= $email_conectado !== null ? ' como <strong>' . $view->e($email_conectado) . '</strong>' : '' ?>.</p>
-        <?php else: ?>
+        <?php if ($conexiones === []): ?>
             <p class="muted">Todavía no hay ninguna cuenta de Google conectada.</p>
+        <?php else: ?>
+            <div class="tabla-scroll">
+                <table class="table table--datos">
+                    <thead><tr><th scope="col">Cuenta de Google</th><th scope="col" class="num">Propiedades GA4</th><th scope="col" class="num">Cuentas de Ads</th><th scope="col">Última sincronización</th><th scope="col">Acciones</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($conexiones as $c): ?>
+                        <tr>
+                            <td><?= $view->icono('check', 14) ?> <strong><?= $view->e((string) $c['nombre']) ?></strong><br><small class="muted">Conectada el <?= $view->e($fecha((string) $c['creado_en'])) ?></small></td>
+                            <td class="num"><?= (int) $c['propiedades_ga4'] ?></td>
+                            <td class="num"><?= (int) $c['cuentas_ads'] ?></td>
+                            <td><small><?= $view->e($fecha($c['ultima_sincronizacion_en'] ?? null)) ?></small></td>
+                            <td style="white-space:nowrap;display:flex;gap:0.25rem">
+                                <form method="POST" action="<?= $view->url('/admin/google/sincronizar') ?>">
+                                    <?= $view->csrfField() ?>
+                                    <input type="hidden" name="conexion_id" value="<?= (int) $c['id'] ?>">
+                                    <button type="submit" class="btn btn--secondary btn--sm">Sincronizar</button>
+                                </form>
+                                <form method="POST" action="<?= $view->url('/admin/google/desconectar') ?>"
+                                      onsubmit="return confirm('¿Desconectar <?= $view->e((string) $c['nombre']) ?>? Sus datos importados se conservan, pero sus propiedades no se podrán importar hasta que otra cuenta con acceso las sincronice.');">
+                                    <?= $view->csrfField() ?>
+                                    <input type="hidden" name="conexion_id" value="<?= (int) $c['id'] ?>">
+                                    <button type="submit" class="btn btn--link btn--sm">Desconectar</button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if (count($conexiones) > 1): ?>
+                <form method="POST" action="<?= $view->url('/admin/google/sincronizar') ?>" style="margin-top:0.75rem">
+                    <?= $view->csrfField() ?>
+                    <button type="submit" class="btn btn--secondary btn--sm">Sincronizar todas</button>
+                </form>
+            <?php endif; ?>
         <?php endif; ?>
 
         <?php if (!$ads_disponible): ?>
@@ -37,14 +81,9 @@
         <?php endif; ?>
 
         <?php if ($oauth_disponible): ?>
-            <p style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap">
-                <a href="<?= $view->url('/admin/google/oauth/iniciar') ?>" class="btn btn--primary">
-                    <?= $tiene_token ? 'Reconectar con Google' : 'Conectar con Google' ?>
-                </a>
-            </p>
-            <p class="muted" style="font-size:0.85rem">
-                Se abrirá Google para autorizar acceso de <strong>solo lectura</strong> a Google Ads y Google Analytics.
-                Usá una cuenta de Google con acceso a la cuenta administradora (MCC) de Google Ads y a las propiedades de Analytics.
+            <p class="muted" style="font-size:0.85rem;margin-top:1rem">
+                Al conectar, Google te deja elegir la cuenta y pide acceso de <strong>solo lectura</strong> a Google Ads y Google Analytics.
+                Volver a conectar una cuenta que ya está en la lista solo renueva su acceso.
             </p>
         <?php else: ?>
             <div class="alert alert--warning" style="margin-top:1rem">
@@ -56,20 +95,6 @@
                         <code><?= $view->e($oauth_redirect_uri) ?></code></li>
                     <li>Copiá el Client ID y el Client Secret a <code>GOOGLE_CLIENT_ID</code> y <code>GOOGLE_CLIENT_SECRET</code> del <code>.env</code>.</li>
                 </ol>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($tiene_token): ?>
-            <div style="display:flex;gap:0.5rem;margin-top:1rem">
-                <form method="POST" action="<?= $view->url('/admin/google/sincronizar') ?>">
-                    <?= $view->csrfField() ?>
-                    <button type="submit" class="btn btn--secondary">Volver a sincronizar cuentas</button>
-                </form>
-                <form method="POST" action="<?= $view->url('/admin/google/desconectar') ?>"
-                      onsubmit="return confirm('¿Eliminar la conexión con Google? No podrás importar hasta reconectar.');">
-                    <?= $view->csrfField() ?>
-                    <button type="submit" class="btn btn--danger">Desconectar</button>
-                </form>
             </div>
         <?php endif; ?>
     </article>
@@ -86,12 +111,13 @@
             <p class="muted">Sin cuentas sincronizadas.</p>
         <?php else: ?>
             <table class="table">
-                <thead><tr><th>Nombre</th><th>Customer ID</th><th>Moneda</th><th>Zona horaria</th><th>Última importación</th></tr></thead>
+                <thead><tr><th>Nombre</th><th>Customer ID</th><th>Conexión</th><th>Moneda</th><th>Zona horaria</th><th>Última importación</th></tr></thead>
                 <tbody>
                 <?php foreach ($cuentas_ads as $c): ?>
                     <tr>
                         <td><?= $view->e((string) $c['nombre']) ?></td>
                         <td><code><?= $view->e((string) $c['customer_id']) ?></code></td>
+                        <td><?= $c['conexion_nombre'] ? $view->e((string) $c['conexion_nombre']) : '<span class="muted">Sin conexión</span>' ?></td>
                         <td><?= $view->e((string) ($c['moneda'] ?? '—')) ?></td>
                         <td><?= $view->e((string) ($c['zona_horaria'] ?? '—')) ?></td>
                         <td><?= $view->e((string) ($c['ultima_sincronizacion_en'] ?? '—')) ?></td>
@@ -108,13 +134,14 @@
             <p class="muted">Sin propiedades sincronizadas.</p>
         <?php else: ?>
             <table class="table">
-                <thead><tr><th>Propiedad</th><th>Cuenta</th><th>Property ID</th><th>Moneda</th><th>Última importación</th></tr></thead>
+                <thead><tr><th>Propiedad</th><th>Cuenta de Analytics</th><th>Property ID</th><th>Conexión</th><th>Moneda</th><th>Última importación</th></tr></thead>
                 <tbody>
                 <?php foreach ($propiedades_ga4 as $p): ?>
                     <tr>
                         <td><?= $view->e((string) $p['nombre']) ?></td>
                         <td><?= $view->e((string) ($p['cuenta_nombre'] ?? '—')) ?></td>
                         <td><code><?= $view->e((string) $p['property_id']) ?></code></td>
+                        <td><?= $p['conexion_nombre'] ? $view->e((string) $p['conexion_nombre']) : '<span class="muted">Sin conexión</span>' ?></td>
                         <td><?= $view->e((string) ($p['moneda'] ?? '—')) ?></td>
                         <td><?= $view->e((string) ($p['ultima_sincronizacion_en'] ?? '—')) ?></td>
                     </tr>

@@ -6,6 +6,7 @@ namespace MisterCo\Reports\Core;
 
 use Dotenv\Dotenv;
 use MisterCo\Reports\Repositories\ClienteRepository;
+use MisterCo\Reports\Repositories\ConexionRepository;
 use MisterCo\Reports\Repositories\ConfiguracionRepository;
 use MisterCo\Reports\Repositories\CuentaPublicitariaRepository;
 use MisterCo\Reports\Repositories\EntidadesMetaRepository;
@@ -117,8 +118,12 @@ final class Application
             (string) ($_ENV['GOOGLE_CLIENT_SECRET'] ?? ''),
             (string) $appConfig['url'],
         ));
+        $container->bind(ConexionRepository::class, fn (Container $c) => new ConexionRepository(
+            $c->get(Database::class),
+            $c->get(Encryptor::class),
+        ));
         $container->bind(GoogleTokenService::class, fn (Container $c) => new GoogleTokenService(
-            $c->get(ConfiguracionRepository::class),
+            $c->get(ConexionRepository::class),
             $c->get(GoogleOAuthService::class),
             (string) ($_ENV['GOOGLE_ADS_DEVELOPER_TOKEN'] ?? ''),
             (string) ($_ENV['GOOGLE_ADS_API_VERSION'] ?? 'v25'),

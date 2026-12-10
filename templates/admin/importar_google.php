@@ -31,14 +31,14 @@
                         <?php if ($cuentas_ads !== []): ?>
                             <optgroup label="Google Ads">
                                 <?php foreach ($cuentas_ads as $c): ?>
-                                    <option value="ads:<?= (int) $c['id'] ?>"><?= $view->e((string) $c['nombre']) ?> (<?= $view->e((string) $c['customer_id']) ?>)</option>
+                                    <option value="ads:<?= (int) $c['id'] ?>" <?= $c['conexion_id'] === null ? 'disabled' : '' ?>><?= $view->e((string) $c['nombre']) ?> (<?= $view->e((string) $c['customer_id']) ?>)<?= $c['conexion_id'] === null ? ' — sin conexión' : ' · ' . $view->e((string) $c['conexion_nombre']) ?></option>
                                 <?php endforeach; ?>
                             </optgroup>
                         <?php endif; ?>
                         <?php if ($propiedades_ga4 !== []): ?>
                             <optgroup label="Google Analytics">
                                 <?php foreach ($propiedades_ga4 as $p): ?>
-                                    <option value="ga4:<?= (int) $p['id'] ?>"><?= $view->e((string) $p['nombre']) ?> (<?= $view->e((string) ($p['cuenta_nombre'] ?? '')) ?>)</option>
+                                    <option value="ga4:<?= (int) $p['id'] ?>" <?= $p['conexion_id'] === null ? 'disabled' : '' ?>><?= $view->e((string) $p['nombre']) ?> (<?= $view->e((string) ($p['cuenta_nombre'] ?? '')) ?>)<?= $p['conexion_id'] === null ? ' — sin conexión' : ' · ' . $view->e((string) $p['conexion_nombre']) ?></option>
                                 <?php endforeach; ?>
                             </optgroup>
                         <?php endif; ?>

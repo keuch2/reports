@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 namespace MisterCo\Reports\Services\Google;
 
-use MisterCo\Reports\Repositories\ConfiguracionRepository;
+use MisterCo\Reports\Repositories\ConexionRepository;
 
 /**
- * Guarda el refresh token de Google (cifrado en `configuracion`) y construye
- * el GoogleApiClient con un access token fresco bajo demanda.
+ * Cuentas de Google conectadas (varias: cada una con su refresh token cifrado
+ * en `conexiones`) y el GoogleApiClient de cada una, con un access token
+ * fresco bajo demanda. Analytics y Google Ads comparten la misma conexión.
  */
 final class GoogleTokenService
 {
-    private const CLAVE_REFRESH_TOKEN = 'google.refresh_token';
-    private const CLAVE_EMAIL = 'google.cuenta_email';
+    public const PLATAFORMA = 'google';
 
     public function __construct(
-        private readonly ConfiguracionRepository $config,
+        private readonly ConexionRepository $conexiones,
         private readonly GoogleOAuthService $oauth,
         private readonly string $developerToken,
         private readonly string $adsApiVersion,
@@ -25,12 +25,22 @@ final class GoogleTokenService
 
     public function tieneToken(): bool
     {
-        return $this->config->get(self::CLAVE_REFRESH_TOKEN) !== null;
+        return $this->conexiones() !== [];
     }
 
-    public function emailConectado(): ?string
+    /** @return list<array<string, mixed>> Cuentas de Google conectadas. */
+    public function conexiones(): array
     {
-        return $this->config->get(self::CLAVE_EMAIL);
+        // La conexión única de antes pasa sola a la tabla de conexiones.
+        $this->conexiones->importarLegadoGoogle();
+
+        return $this->conexiones->listar(self::PLATAFORMA);
+    }
+
+    /** @return array<string, mixed>|null */
+    public function conexion(int $id): ?array
+    {
+        return $this->conexiones->buscar(self::PLATAFORMA, $id);
     }
 
     /** Google Ads exige además un developer token aprobado (GOOGLE_ADS_DEVELOPER_TOKEN). */
@@ -39,28 +49,38 @@ final class GoogleTokenService
         return $this->developerToken !== '';
     }
 
-    public function guardarToken(string $refreshToken, ?string $email, int $usuarioId): void
+    /** Guarda (o renueva, si ya estaba) la conexión de una cuenta de Google y devuelve su id. */
+    public function guardarConexion(string $refreshToken, ?string $email, int $usuarioId): int
     {
-        $this->config->set(self::CLAVE_REFRESH_TOKEN, $refreshToken, $usuarioId);
-        if ($email !== null) {
-            $this->config->set(self::CLAVE_EMAIL, $email, $usuarioId);
-        } else {
-            $this->config->delete(self::CLAVE_EMAIL);
-        }
+        // Sin email (no debería pasar: pedimos el scope email) se distingue por el token.
+        $cuenta = $email ?? 'sin-email-' . substr(sha1($refreshToken), 0, 12);
+
+        return $this->conexiones->guardar(self::PLATAFORMA, $cuenta, $email ?? 'Cuenta de Google', $refreshToken, $usuarioId);
     }
 
-    public function borrarToken(): void
+    public function borrarConexion(int $id): void
     {
-        $this->config->delete(self::CLAVE_REFRESH_TOKEN);
-        $this->config->delete(self::CLAVE_EMAIL);
+        $this->conexiones->eliminar(self::PLATAFORMA, $id);
     }
 
-    /** @throws GoogleApiException */
-    public function cliente(): GoogleApiClient
+    public function marcarSincronizada(int $id): void
     {
-        $refresh = $this->config->get(self::CLAVE_REFRESH_TOKEN);
+        $this->conexiones->marcarSincronizada($id);
+    }
+
+    /**
+     * Cliente de la conexión con la que se accede a una propiedad o cuenta.
+     *
+     * @throws GoogleApiException
+     */
+    public function clienteDeConexion(?int $conexionId, string $queSeImporta = 'Esta cuenta'): GoogleApiClient
+    {
+        $refresh = $conexionId !== null ? $this->conexiones->credencial(self::PLATAFORMA, $conexionId) : null;
         if ($refresh === null) {
-            throw new GoogleApiException('No hay una cuenta de Google conectada. Conectala primero.');
+            throw new GoogleApiException(
+                "{$queSeImporta} ya no tiene una cuenta de Google conectada con acceso. "
+                . 'Conectá una cuenta que tenga acceso y volvé a sincronizar.'
+            );
         }
 
         return $this->clienteCon($refresh);

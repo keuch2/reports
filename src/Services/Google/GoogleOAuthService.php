@@ -53,7 +53,8 @@ final class GoogleOAuthService
             'response_type' => 'code',
             'scope' => implode(' ', self::SCOPES),
             'access_type' => 'offline',
-            'prompt' => 'consent',
+            // select_account: deja elegir otra cuenta de Google para conectar más de una.
+            'prompt' => 'consent select_account',
             'include_granted_scopes' => 'true',
             'state' => $state,
         ]);

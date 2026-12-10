@@ -46,34 +46,54 @@ final class GoogleImportacionService
 
     /**
      * Descubre las cuentas de Google Ads (incluidas las que cuelgan de un MCC) y
-     * las propiedades GA4 accesibles con la cuenta conectada.
+     * las propiedades GA4 accesibles con cada cuenta de Google conectada (o
+     * solo con `$conexionId`). Cada propiedad/cuenta queda asociada a la
+     * conexión que la encontró, que es la que se usa para importarla.
      *
-     * @return array{cuentas_ads:int, propiedades_ga4:int, avisos:list<string>}
+     * @return array{conexiones:int, cuentas_ads:int, propiedades_ga4:int, avisos:list<string>}
+     * @throws GoogleApiException Si no hay ninguna cuenta de Google conectada.
      */
-    public function sincronizar(): array
+    public function sincronizar(?int $conexionId = null): array
     {
-        $cliente = $this->tokenService->cliente();
-        $avisos = [];
+        $conexiones = $this->tokenService->conexiones();
+        if ($conexionId !== null) {
+            $conexiones = array_values(array_filter($conexiones, static fn ($c) => (int) $c['id'] === $conexionId));
+        }
+        if ($conexiones === []) {
+            throw new GoogleApiException('No hay una cuenta de Google conectada. Conectala primero.');
+        }
 
+        $avisos = [];
         $cuentasAds = 0;
-        if ($this->tokenService->adsDisponible()) {
-            try {
-                $cuentasAds = $this->sincronizarCuentasAds($cliente, $avisos);
-            } catch (GoogleApiException $e) {
-                $avisos[] = 'Google Ads: ' . $e->getMessage();
-            }
-        } else {
+        $propiedades = 0;
+        if (!$this->tokenService->adsDisponible()) {
             $avisos[] = 'Google Ads no se sincronizó: falta GOOGLE_ADS_DEVELOPER_TOKEN en el .env.';
         }
-
-        $propiedades = 0;
-        try {
-            $propiedades = $this->sincronizarPropiedadesGa4($cliente);
-        } catch (GoogleApiException $e) {
-            $avisos[] = 'Google Analytics: ' . $e->getMessage();
+        foreach ($conexiones as $conexion) {
+            $id = (int) $conexion['id'];
+            $prefijo = count($conexiones) > 1 ? $conexion['nombre'] . ' · ' : '';
+            try {
+                $cliente = $this->tokenService->clienteDeConexion($id, 'La cuenta ' . $conexion['nombre']);
+            } catch (GoogleApiException $e) {
+                $avisos[] = $prefijo . ($e->esTokenInvalido() ? 'el acceso fue revocado: reconectala.' : $e->getMessage());
+                continue;
+            }
+            if ($this->tokenService->adsDisponible()) {
+                try {
+                    $cuentasAds += $this->sincronizarCuentasAds($cliente, $avisos, $id);
+                } catch (GoogleApiException $e) {
+                    $avisos[] = $prefijo . 'Google Ads: ' . $e->getMessage();
+                }
+            }
+            try {
+                $propiedades += $this->sincronizarPropiedadesGa4($cliente, $id);
+            } catch (GoogleApiException $e) {
+                $avisos[] = $prefijo . 'Google Analytics: ' . $e->getMessage();
+            }
+            $this->tokenService->marcarSincronizada($id);
         }
 
-        return ['cuentas_ads' => $cuentasAds, 'propiedades_ga4' => $propiedades, 'avisos' => $avisos];
+        return ['conexiones' => count($conexiones), 'cuentas_ads' => $cuentasAds, 'propiedades_ga4' => $propiedades, 'avisos' => $avisos];
     }
 
     /**
@@ -92,7 +112,10 @@ final class GoogleImportacionService
 
         $importacionId = $this->importacionRepo->crear('google_ads', $cuentaId, $usuarioId, $desde, $hasta);
         try {
-            $cliente = $this->tokenService->cliente();
+            $cliente = $this->tokenService->clienteDeConexion(
+                $cuenta['conexion_id'] !== null ? (int) $cuenta['conexion_id'] : null,
+                'La cuenta de Google Ads ' . $cuenta['nombre']
+            );
 
             // 1) Campañas no eliminadas, para poder asignarlas aunque no tengan datos todavía.
             $idsInternos = [];
@@ -277,7 +300,10 @@ final class GoogleImportacionService
 
         $importacionId = $this->importacionRepo->crear('ga4', $propiedadId, $usuarioId, $desde, $hasta);
         try {
-            $cliente = $this->tokenService->cliente();
+            $cliente = $this->tokenService->clienteDeConexion(
+                $propiedad['conexion_id'] !== null ? (int) $propiedad['conexion_id'] : null,
+                'La propiedad de Analytics ' . $propiedad['nombre']
+            );
             $rango = [['startDate' => $desde, 'endDate' => $hasta]];
 
             $diarias = [];
@@ -318,7 +344,7 @@ final class GoogleImportacionService
     }
 
     /** @param list<string> $avisos */
-    private function sincronizarCuentasAds(GoogleApiClient $cliente, array &$avisos): int
+    private function sincronizarCuentasAds(GoogleApiClient $cliente, array &$avisos, int $conexionId): int
     {
         $sincronizadas = [];
         // customer_client incluye la propia cuenta (nivel 0) y, si es MCC, todas
@@ -342,6 +368,7 @@ final class GoogleImportacionService
                         isset($cc['currencyCode']) ? (string) $cc['currencyCode'] : null,
                         isset($cc['timeZone']) ? (string) $cc['timeZone'] : null,
                         $raiz,
+                        $conexionId,
                     );
                     $sincronizadas[$id] = true;
                 }
@@ -354,7 +381,7 @@ final class GoogleImportacionService
         return count($sincronizadas);
     }
 
-    private function sincronizarPropiedadesGa4(GoogleApiClient $cliente): int
+    private function sincronizarPropiedadesGa4(GoogleApiClient $cliente, int $conexionId): int
     {
         $total = 0;
         foreach ($cliente->gaResumenCuentas() as $cuenta) {
@@ -375,6 +402,7 @@ final class GoogleImportacionService
                     isset($cuenta['displayName']) ? (string) $cuenta['displayName'] : null,
                     isset($detalle['currencyCode']) ? (string) $detalle['currencyCode'] : null,
                     isset($detalle['timeZone']) ? (string) $detalle['timeZone'] : null,
+                    $conexionId,
                 );
                 $total++;
             }
