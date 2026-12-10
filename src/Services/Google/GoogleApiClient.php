@@ -136,7 +136,30 @@ final class GoogleApiClient
      */
     public function gaConsulta(string $propertyId, array $body): array
     {
-        $resp = $this->pedir('POST', self::GA_DATA_URI . "/properties/{$propertyId}:runReport", $this->headersBase(), $body + ['limit' => 1000]);
+        return self::filasGa($this->pedir('POST', self::GA_DATA_URI . "/properties/{$propertyId}:runReport", $this->headersBase(), $body + ['limit' => 1000]));
+    }
+
+    /**
+     * Hasta 5 consultas de GA4 en una sola llamada (batchRunReports).
+     *
+     * @param list<array<string, mixed>> $bodies
+     * @return list<list<array<string, string>>> Las filas de cada consulta, en el mismo orden.
+     */
+    public function gaLote(string $propertyId, array $bodies): array
+    {
+        $resp = $this->pedir('POST', self::GA_DATA_URI . "/properties/{$propertyId}:batchRunReports", $this->headersBase(), [
+            'requests' => array_map(static fn ($b) => $b + ['limit' => 1000], $bodies),
+        ]);
+
+        return array_map(self::filasGa(...), $resp['reports'] ?? []);
+    }
+
+    /**
+     * @param array<string, mixed> $resp Respuesta de runReport.
+     * @return list<array<string, string>>
+     */
+    private static function filasGa(array $resp): array
+    {
         $dims = array_map(static fn ($h) => (string) $h['name'], $resp['dimensionHeaders'] ?? []);
         $mets = array_map(static fn ($h) => (string) $h['name'], $resp['metricHeaders'] ?? []);
         $filas = [];

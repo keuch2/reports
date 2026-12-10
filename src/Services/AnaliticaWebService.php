@@ -34,7 +34,7 @@ final class AnaliticaWebService
         'Display' => 'Display', 'Cross-network' => 'Campañas multicanal', 'Referral' => 'Sitios referidos',
         'Email' => 'Email', 'Organic Video' => 'Video', 'Paid Video' => 'Video (pagado)',
         'Organic Shopping' => 'Shopping', 'Paid Shopping' => 'Shopping (pagado)', 'Affiliates' => 'Afiliados',
-        'SMS' => 'SMS', 'Audio' => 'Audio', 'Mobile Push Notifications' => 'Notificaciones', 'Unassigned' => 'Sin asignar',
+        'SMS' => 'SMS', 'Audio' => 'Audio', 'AI Assistant' => 'Asistentes de IA (ChatGPT, Gemini…)', 'Mobile Push Notifications' => 'Notificaciones', 'Unassigned' => 'Sin asignar',
     ];
 
     private const DISPOSITIVOS = ['mobile' => 'Celular', 'desktop' => 'Computadora', 'tablet' => 'Tablet', 'smart tv' => 'Smart TV'];
@@ -150,89 +150,97 @@ final class AnaliticaWebService
         $pid = (string) $propiedad['property_id'];
         $fuente = 'ga4:' . (int) $propiedad['id'];
         $actual = [['startDate' => $desde, 'endDate' => $hasta]];
-        $ga = function (array $body) use ($propiedad, $pid, $fuente, $ttl): array {
-            return $this->cache->recordar($fuente, $body, $ttl, function () use ($propiedad, $pid, $body): array {
-                $this->clienteGa ??= $this->tokens->clienteDeConexion(
-                    $propiedad['conexion_id'] !== null ? (int) $propiedad['conexion_id'] : null,
-                    'La propiedad de Analytics ' . $propiedad['nombre']
-                );
-
-                return $this->clienteGa->gaConsulta($pid, $body);
-            });
+        $conectar = function () use ($propiedad): GoogleApiClient {
+            return $this->clienteGa ??= $this->tokens->clienteDeConexion(
+                $propiedad['conexion_id'] !== null ? (int) $propiedad['conexion_id'] : null,
+                'La propiedad de Analytics ' . $propiedad['nombre']
+            );
         };
+        $ga = fn (array $body): array => $this->cache->recordar($fuente, $body, $ttl, static fn (): array => $conectar()->gaConsulta($pid, $body));
         $m = static fn (array $nombres): array => array_map(static fn ($n) => ['name' => $n], $nombres);
         $d = $m;
         $orden = static fn (string $metrica, bool $desc = true): array => [['metric' => ['metricName' => $metrica], 'desc' => $desc]];
         $filtroEvento = static fn (string $patron): array => ['filter' => ['fieldName' => 'eventName', 'stringFilter' => [
             'matchType' => 'FULL_REGEXP', 'value' => $patron, 'caseSensitive' => false,
         ]]];
-
-        // 1. Totales del período y del anterior.
         $metricasTotales = ['totalUsers', 'newUsers', 'sessions', 'engagedSessions', 'screenPageViews', 'engagementRate',
             'bounceRate', 'averageSessionDuration', 'userEngagementDuration', 'keyEvents'];
-        $filasTotales = $ga(['dateRanges' => [['startDate' => $desde, 'endDate' => $hasta, 'name' => 'actual'], ['startDate' => $desdeAnt, 'endDate' => $hastaAnt, 'name' => 'anterior']],
-            'metrics' => $m($metricasTotales)]);
+
+        // Todas las consultas independientes: las que no están en caché se piden
+        // a GA4 de a 5 por llamada (batchRunReports) en lugar de una por una.
+        $q = [
+            'totales' => ['dateRanges' => [['startDate' => $desde, 'endDate' => $hasta, 'name' => 'actual'], ['startDate' => $desdeAnt, 'endDate' => $hastaAnt, 'name' => 'anterior']],
+                'metrics' => $m($metricasTotales)],
+            'mensual' => ['dateRanges' => [['startDate' => date('Y-m-01', strtotime(substr($hasta, 0, 7) . '-01 -12 months')), 'endDate' => $hasta]],
+                'dimensions' => $d(['yearMonth']), 'metrics' => $m(['totalUsers', 'sessions', 'screenPageViews']),
+                'orderBys' => [['dimension' => ['dimensionName' => 'yearMonth']]]],
+            'canales' => ['dateRanges' => $actual, 'dimensions' => $d(['sessionDefaultChannelGroup']),
+                'metrics' => $m(['sessions', 'totalUsers', 'engagementRate', 'keyEvents']), 'orderBys' => $orden('sessions'), 'limit' => 25],
+            'fuentes' => ['dateRanges' => $actual, 'dimensions' => $d(['sessionSourceMedium']),
+                'metrics' => $m(['sessions', 'totalUsers', 'keyEvents']), 'orderBys' => $orden('sessions'), 'limit' => 15],
+            'dispositivos' => ['dateRanges' => $actual, 'dimensions' => $d(['deviceCategory']),
+                'metrics' => $m(['sessions', 'totalUsers', 'engagementRate', 'averageSessionDuration']), 'orderBys' => $orden('sessions')],
+            'ciudades' => ['dateRanges' => $actual, 'dimensions' => $d(['city', 'region']),
+                'metrics' => $m(['totalUsers', 'sessions']), 'orderBys' => $orden('totalUsers'), 'limit' => 15],
+            'navegadores' => ['dateRanges' => $actual, 'dimensions' => $d(['browser', 'deviceCategory']),
+                'metrics' => $m(['sessions', 'engagementRate', 'averageSessionDuration', 'bounceRate']), 'orderBys' => $orden('sessions'), 'limit' => 20],
+            'paginas' => ['dateRanges' => $actual, 'dimensions' => $d(['pagePath', 'pageTitle']),
+                'metrics' => $m(['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents']), 'orderBys' => $orden('screenPageViews'), 'limit' => 500],
+            'paginas_anteriores' => ['dateRanges' => [['startDate' => $desdeAnt, 'endDate' => $hastaAnt]], 'dimensions' => $d(['pagePath']),
+                'metrics' => $m(['screenPageViews']), 'orderBys' => $orden('screenPageViews'), 'limit' => 500],
+            'entradas' => ['dateRanges' => $actual, 'dimensions' => $d(['landingPage']),
+                'metrics' => $m(['sessions', 'engagementRate', 'bounceRate', 'averageSessionDuration', 'keyEvents']), 'orderBys' => $orden('sessions'), 'limit' => 50],
+            'hosts' => ['dateRanges' => $actual, 'dimensions' => $d(['hostName']), 'metrics' => $m(['screenPageViews']),
+                'orderBys' => $orden('screenPageViews'), 'limit' => 5],
+            'recorridos' => ['dateRanges' => $actual, 'dimensions' => $d(['pageReferrer', 'pagePath']),
+                'metrics' => $m(['screenPageViews']), 'orderBys' => $orden('screenPageViews'), 'limit' => 1000],
+            'busquedas' => ['dateRanges' => $actual, 'dimensions' => $d(['searchTerm']), 'metrics' => $m(['eventCount']),
+                'dimensionFilter' => $filtroEvento('view_search_results'), 'orderBys' => $orden('eventCount'), 'limit' => 25],
+            'eventos' => ['dateRanges' => $actual, 'dimensions' => $d(['eventName']), 'metrics' => $m(['eventCount', 'totalUsers']),
+                'orderBys' => $orden('eventCount'), 'limit' => 100],
+            'clics' => ['dateRanges' => $actual, 'dimensions' => $d(['linkUrl', 'pagePath', 'sessionDefaultChannelGroup']), 'metrics' => $m(['eventCount']),
+                'dimensionFilter' => $filtroEvento('click'), 'orderBys' => $orden('eventCount'), 'limit' => 1000],
+        ];
+        $this->precargarGa4($fuente, $pid, $q, $ttl, $conectar);
+
+        // 1. Totales del período y del anterior.
         $totales = ['actual' => [], 'anterior' => []];
-        foreach ($filasTotales as $f) {
+        foreach ($ga($q['totales']) as $f) {
             $totales[$f['dateRange'] ?? 'actual'] = self::numeros($f, $metricasTotales);
         }
 
         // 2. Evolución mensual (últimos 13 meses hasta el fin del período).
-        $mensual = array_map(fn ($f) => self::numeros($f, ['totalUsers', 'sessions', 'screenPageViews']) + ['mes' => $f['yearMonth']],
-            $ga(['dateRanges' => [['startDate' => date('Y-m-01', strtotime(substr($hasta, 0, 7) . '-01 -12 months')), 'endDate' => $hasta]],
-                'dimensions' => $d(['yearMonth']), 'metrics' => $m(['totalUsers', 'sessions', 'screenPageViews']),
-                'orderBys' => [['dimension' => ['dimensionName' => 'yearMonth']]]]));
+        $mensual = array_map(fn ($f) => self::numeros($f, ['totalUsers', 'sessions', 'screenPageViews']) + ['mes' => $f['yearMonth']], $ga($q['mensual']));
 
         // 3. Fuentes de tráfico, fuente/medio, dispositivos, ciudades y navegadores.
         $canales = array_map(fn ($f) => self::numeros($f, ['sessions', 'totalUsers', 'engagementRate', 'keyEvents'])
-            + ['canal' => self::CANALES[$f['sessionDefaultChannelGroup']] ?? $f['sessionDefaultChannelGroup']],
-            $ga(['dateRanges' => $actual, 'dimensions' => $d(['sessionDefaultChannelGroup']),
-                'metrics' => $m(['sessions', 'totalUsers', 'engagementRate', 'keyEvents']), 'orderBys' => $orden('sessions'), 'limit' => 25]));
-        $fuentes = array_map(fn ($f) => self::numeros($f, ['sessions', 'totalUsers', 'keyEvents']) + ['fuente' => $f['sessionSourceMedium']],
-            $ga(['dateRanges' => $actual, 'dimensions' => $d(['sessionSourceMedium']),
-                'metrics' => $m(['sessions', 'totalUsers', 'keyEvents']), 'orderBys' => $orden('sessions'), 'limit' => 15]));
+            + ['canal' => self::CANALES[$f['sessionDefaultChannelGroup']] ?? $f['sessionDefaultChannelGroup']], $ga($q['canales']));
+        $fuentes = array_map(fn ($f) => self::numeros($f, ['sessions', 'totalUsers', 'keyEvents']) + ['fuente' => $f['sessionSourceMedium']], $ga($q['fuentes']));
         $dispositivos = array_map(fn ($f) => self::numeros($f, ['sessions', 'totalUsers', 'engagementRate', 'averageSessionDuration'])
-            + ['dispositivo' => self::DISPOSITIVOS[$f['deviceCategory']] ?? ucfirst($f['deviceCategory'])],
-            $ga(['dateRanges' => $actual, 'dimensions' => $d(['deviceCategory']),
-                'metrics' => $m(['sessions', 'totalUsers', 'engagementRate', 'averageSessionDuration']), 'orderBys' => $orden('sessions')]));
+            + ['dispositivo' => self::DISPOSITIVOS[$f['deviceCategory']] ?? ucfirst($f['deviceCategory'])], $ga($q['dispositivos']));
         $ciudades = array_map(fn ($f) => self::numeros($f, ['totalUsers', 'sessions'])
-            + ['ciudad' => $f['city'] === '(not set)' ? 'Sin identificar' : $f['city'], 'region' => $f['region'] === '(not set)' ? '' : $f['region']],
-            $ga(['dateRanges' => $actual, 'dimensions' => $d(['city', 'region']),
-                'metrics' => $m(['totalUsers', 'sessions']), 'orderBys' => $orden('totalUsers'), 'limit' => 15]));
+            + ['ciudad' => $f['city'] === '(not set)' ? 'Sin identificar' : $f['city'], 'region' => $f['region'] === '(not set)' ? '' : $f['region']], $ga($q['ciudades']));
         $navegadores = array_map(fn ($f) => self::numeros($f, ['sessions', 'engagementRate', 'averageSessionDuration', 'bounceRate'])
-            + ['navegador' => $f['browser'], 'dispositivo' => self::DISPOSITIVOS[$f['deviceCategory']] ?? $f['deviceCategory']],
-            $ga(['dateRanges' => $actual, 'dimensions' => $d(['browser', 'deviceCategory']),
-                'metrics' => $m(['sessions', 'engagementRate', 'averageSessionDuration', 'bounceRate']), 'orderBys' => $orden('sessions'), 'limit' => 20]));
+            + ['navegador' => $f['browser'], 'dispositivo' => self::DISPOSITIVOS[$f['deviceCategory']] ?? $f['deviceCategory']], $ga($q['navegadores']));
 
         // 4. Páginas (actual y anterior, para la variación mes a mes) y páginas de entrada.
-        $paginas = $this->agruparPaginas($ga(['dateRanges' => $actual, 'dimensions' => $d(['pagePath', 'pageTitle']),
-            'metrics' => $m(['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents']), 'orderBys' => $orden('screenPageViews'), 'limit' => 500]));
+        $paginas = $this->agruparPaginas($ga($q['paginas']));
         $paginasAnteriores = [];
-        foreach ($ga(['dateRanges' => [['startDate' => $desdeAnt, 'endDate' => $hastaAnt]], 'dimensions' => $d(['pagePath']),
-            'metrics' => $m(['screenPageViews']), 'orderBys' => $orden('screenPageViews'), 'limit' => 500]) as $f) {
+        foreach ($ga($q['paginas_anteriores']) as $f) {
             $paginasAnteriores[$f['pagePath']] = (int) $f['screenPageViews'];
         }
         $entradas = array_map(fn ($f) => self::numeros($f, ['sessions', 'engagementRate', 'bounceRate', 'averageSessionDuration', 'keyEvents'])
-            + ['pagina' => $f['landingPage']],
-            $ga(['dateRanges' => $actual, 'dimensions' => $d(['landingPage']),
-                'metrics' => $m(['sessions', 'engagementRate', 'bounceRate', 'averageSessionDuration', 'keyEvents']), 'orderBys' => $orden('sessions'), 'limit' => 50]));
+            + ['pagina' => $f['landingPage']], $ga($q['entradas']));
 
         // 5. Navegación: de qué página a qué página se mueven (pageReferrer → pagePath).
-        $hosts = array_column($ga(['dateRanges' => $actual, 'dimensions' => $d(['hostName']), 'metrics' => $m(['screenPageViews']),
-            'orderBys' => $orden('screenPageViews'), 'limit' => 5]), 'hostName');
-        $recorridos = $this->recorridosInternos($ga(['dateRanges' => $actual, 'dimensions' => $d(['pageReferrer', 'pagePath']),
-            'metrics' => $m(['screenPageViews']), 'orderBys' => $orden('screenPageViews'), 'limit' => 1000]), $hosts);
+        $hosts = array_column($ga($q['hosts']), 'hostName');
+        $recorridos = $this->recorridosInternos($ga($q['recorridos']), $hosts);
         $busquedas = array_map(static fn ($f) => ['termino' => $f['searchTerm'], 'veces' => (int) $f['eventCount']],
-            array_values(array_filter($ga(['dateRanges' => $actual, 'dimensions' => $d(['searchTerm']), 'metrics' => $m(['eventCount']),
-                'dimensionFilter' => $filtroEvento('view_search_results'), 'orderBys' => $orden('eventCount'), 'limit' => 25]),
-                static fn ($f) => $f['searchTerm'] !== '' && $f['searchTerm'] !== '(not set)')));
+            array_values(array_filter($ga($q['busquedas']), static fn ($f) => $f['searchTerm'] !== '' && $f['searchTerm'] !== '(not set)')));
 
-        // 6. Eventos y contactos.
-        $eventos = array_map(static fn ($f) => ['evento' => $f['eventName'], 'veces' => (int) $f['eventCount'], 'usuarios' => (int) $f['totalUsers']],
-            $ga(['dateRanges' => $actual, 'dimensions' => $d(['eventName']), 'metrics' => $m(['eventCount', 'totalUsers']),
-                'orderBys' => $orden('eventCount'), 'limit' => 100]));
-        $clics = $ga(['dateRanges' => $actual, 'dimensions' => $d(['linkUrl', 'pagePath', 'sessionDefaultChannelGroup']), 'metrics' => $m(['eventCount']),
-            'dimensionFilter' => $filtroEvento('click'), 'orderBys' => $orden('eventCount'), 'limit' => 1000]);
+        // 6. Eventos y contactos (los eventos con nombre de contacto dependen de la lista de eventos).
+        $eventos = array_map(static fn ($f) => ['evento' => $f['eventName'], 'veces' => (int) $f['eventCount'], 'usuarios' => (int) $f['totalUsers']], $ga($q['eventos']));
+        $clics = $ga($q['clics']);
         $nombresContacto = array_values(array_filter(array_column($eventos, 'evento'), fn ($e) => $e !== 'click'
             && !in_array($e, self::EVENTOS_NO_CONTACTO, true) && self::tipoContacto($e) !== null));
         $eventosContacto = $nombresContacto === [] ? [] : $ga(['dateRanges' => $actual,
@@ -258,6 +266,23 @@ final class AnaliticaWebService
             'enlaces_pocos_clics' => $this->enlacesPocosClics($clics),
             'hosts' => $hosts,
         ];
+    }
+
+    /**
+     * Trae a caché, de a 5 por llamada (batchRunReports), las consultas que
+     * todavía no están. Después cada consulta se lee del caché.
+     *
+     * @param array<string, array<string, mixed>> $consultas
+     * @param callable(): GoogleApiClient $conectar
+     */
+    private function precargarGa4(string $fuente, string $propertyId, array $consultas, int $ttl, callable $conectar): void
+    {
+        $faltan = array_values(array_filter($consultas, fn ($body) => !$this->cache->tiene($fuente, $body)));
+        foreach (array_chunk($faltan, 5) as $lote) {
+            foreach ($conectar()->gaLote($propertyId, $lote) as $i => $filas) {
+                $this->cache->guardar($fuente, $lote[$i], $ttl, $filas);
+            }
+        }
     }
 
     /**
@@ -345,6 +370,11 @@ final class AnaliticaWebService
         foreach ($paginas as $p) {
             $partes = array_values(array_filter(explode('/', (string) parse_url((string) $p['pagina'], PHP_URL_PATH))));
             if ($partes === []) {
+                continue;
+            }
+            // Solo carpetas: "/Historia.php" es una página, no una sección.
+            $esCarpeta = count($partes) > 1 || str_ends_with((string) parse_url((string) $p['pagina'], PHP_URL_PATH), '/');
+            if (!$esCarpeta) {
                 continue;
             }
             $s1 = '/' . $partes[0] . '/';

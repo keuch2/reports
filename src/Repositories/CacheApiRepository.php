@@ -26,7 +26,7 @@ final class CacheApiRepository
      */
     public function recordar(string $fuente, array $consulta, int $segundos, callable $obtener): mixed
     {
-        $clave = sha1($fuente . '|' . json_encode($consulta));
+        $clave = self::clave($fuente, $consulta);
         $fila = $this->db->selectOne(
             'SELECT datos FROM cache_api WHERE clave = :c AND expira_en > NOW()',
             ['c' => $clave]
@@ -48,6 +48,29 @@ final class CacheApiRepository
         }
 
         return $datos;
+    }
+
+    public function tiene(string $fuente, array $consulta): bool
+    {
+        return $this->db->selectOne(
+            'SELECT 1 AS si FROM cache_api WHERE clave = :c AND expira_en > NOW()',
+            ['c' => self::clave($fuente, $consulta)]
+        ) !== null;
+    }
+
+    public function guardar(string $fuente, array $consulta, int $segundos, mixed $datos): void
+    {
+        $this->db->execute(
+            'INSERT INTO cache_api (clave, fuente, datos, expira_en)
+                  VALUES (:c, :f, :d, DATE_ADD(NOW(), INTERVAL :s SECOND))
+                  ON DUPLICATE KEY UPDATE datos = VALUES(datos), creado_en = NOW(), expira_en = VALUES(expira_en)',
+            ['c' => self::clave($fuente, $consulta), 'f' => $fuente, 'd' => json_encode($datos, JSON_UNESCAPED_UNICODE), 's' => $segundos]
+        );
+    }
+
+    private static function clave(string $fuente, array $consulta): string
+    {
+        return sha1($fuente . '|' . json_encode($consulta));
     }
 
     /** Borra el caché de una fuente y un id (botón "Actualizar datos"). */
