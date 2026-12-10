@@ -212,6 +212,11 @@ final class RevisionTecnicaRepository
               ORDER BY tiempo_ms DESC LIMIT 15",
             ['r' => $id]
         );
+        // La página de inicio (primera encolada): si falla, el sitio entero puede estar caído o bloqueando.
+        $inicio = $this->db->selectOne(
+            "SELECT estado_http, error FROM revision_tecnica_urls WHERE revision_id = :r AND profundidad = 0 ORDER BY id LIMIT 1",
+            ['r' => $id]
+        );
         $tiempo = $this->db->selectOne(
             "SELECT AVG(tiempo_ms) AS medio FROM revision_tecnica_urls
               WHERE revision_id = :r AND tipo = 'pagina' AND revisada = 1 AND estado_http BETWEEN 200 AND 299",
@@ -231,6 +236,7 @@ final class RevisionTecnicaRepository
             'rotos_internos' => count(array_filter($rotos, static fn ($r) => $r['tipo'] === 'pagina')),
             'rotos_externos' => count(array_filter($rotos, static fn ($r) => $r['tipo'] === 'externo')),
             'lentas' => $lentas,
+            'inicio_con_error' => $inicio !== null && ($inicio['estado_http'] === null || (int) $inicio['estado_http'] >= 400) ? $inicio : null,
             'tiempo_medio_ms' => isset($tiempo['medio']) ? (int) round((float) $tiempo['medio']) : null,
         ];
     }

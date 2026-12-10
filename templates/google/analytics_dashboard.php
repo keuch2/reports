@@ -410,6 +410,9 @@ $pagina = static fn (string $ruta, string $titulo = ''): string =>($titulo !== '
         </div>
 
         <?php if ($rev !== null): ?>
+            <?php if (($aviso = $avisoInicio($rev['inicio_con_error'])) !== null): ?>
+                <div class="alert alert--error"><strong>Atención:</strong> <?= $view->e($aviso) ?></div>
+            <?php endif; ?>
             <section class="indicadores" aria-label="Funcionamiento técnico">
                 <div class="indicador"><span class="indicador__label">Velocidad en celulares</span>
                     <span class="indicador__valor"><?= $puntajeMedio !== null ? $puntajeMedio . '/100' : '—' ?></span>

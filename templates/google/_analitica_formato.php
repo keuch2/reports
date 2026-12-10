@@ -41,6 +41,7 @@ $estadoHttp = static function (array $r): string {
 
     return match (true) {
         $e === null => (string) ($r['error'] ?? 'No responde'),
+        !empty($r['error']) => $e . ' · ' . $r['error'],
         $e === 404 || $e === 410 => $e . ' · No existe',
         $e >= 500 => $e . ' · Error del servidor',
         default => $e . ' · Error',
@@ -60,5 +61,19 @@ $mejorasSitio = static function (array $velocidad): array {
     usort($mejoras, static fn ($a, $b) => [$b['paginas'], $b['ahorro_ms']] <=> [$a['paginas'], $a['ahorro_ms']]);
 
     return array_slice($mejoras, 0, 8);
+};
+// Aviso cuando la página de inicio no responde bien (sitio caído, suspendido o que bloquea revisiones).
+$avisoInicio = static function (?array $i): ?string {
+    if ($i === null) {
+        return null;
+    }
+    $e = $i['estado_http'] !== null ? (int) $i['estado_http'] : null;
+
+    return match (true) {
+        !empty($i['error']) && str_contains((string) $i['error'], 'suspend') => 'La página de inicio muestra que el hosting suspendió el sitio: no está disponible para nadie. Hay que contactar al proveedor de hosting con urgencia.',
+        $e === null => 'La página de inicio no responde (' . ($i['error'] ?? 'sin respuesta') . '): el sitio puede estar caído.',
+        in_array($e, [401, 403, 429], true) => 'La página de inicio rechazó la revisión (código ' . $e . '): el sitio puede estar caído, suspendido o bloqueando revisiones automáticas con un firewall. Por eso sus páginas figuran con error.',
+        default => 'La página de inicio respondió con error (código ' . $e . '): el sitio puede estar caído.',
+    };
 };
 $rutaDe = static fn (string $url): string => ((string) preg_replace('#^https?://[^/]+#i', '', $url)) ?: '/';

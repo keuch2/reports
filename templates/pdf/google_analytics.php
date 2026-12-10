@@ -213,6 +213,9 @@ $ta = $ga4['totales']['anterior'] ?? [];
     $puntajes = array_values(array_filter(array_column($velocidad, 'puntaje'), static fn ($p) => $p !== null));
     $puntajeMedio = $puntajes !== [] ? (int) round(array_sum($puntajes) / count($puntajes)) : null;
 ?>
+<?php if (($aviso = $avisoInicio($rev['inicio_con_error'])) !== null): ?>
+<p><strong>Atención:</strong> <?= $view->e($aviso) ?></p>
+<?php endif; ?>
 <p class="muted">Revisión del <?= $view->e(date('d/m/Y', strtotime($rev['finalizada_en']))) ?> de <?= $view->e((string) $dominio) ?>: <?= $fmtNum($rev['paginas_revisadas']) ?> páginas del sitio y <?= $fmtNum($rev['externos_revisados']) ?> enlaces a otros sitios; velocidad medida con Google PageSpeed simulando un celular.</p>
 <?= $kpis([
     ['Velocidad en celulares', $puntajeMedio !== null ? $puntajeMedio . '/100 · ' . $nivelPuntaje($puntajeMedio)[1] : '—', null],

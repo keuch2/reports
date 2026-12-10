@@ -162,7 +162,8 @@ final class RevisionTecnicaService
                 // $estados y $tiempos en lugar de usarlos por referencia).
                 $opciones = [
                     'headers' => ['Accept' => $esPagina ? 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5' : '*/*'],
-                    'allow_redirects' => ['max' => 5, 'track_redirects' => true, 'on_redirect' => function ($req, $resp, $uri): void {
+                    'allow_redirects' => ['max' => 5, 'track_redirects' => true, 'on_redirect' => function ($req, $resp, $uri) use ($k, &$finales): void {
+                        $finales[$k] = (string) $uri;
                         if ($this->motivoNoPermitida((string) $uri) !== null) {
                             throw new \RuntimeException('Redirige a una dirección no permitida');
                         }
@@ -213,8 +214,12 @@ final class RevisionTecnicaService
         $nuevas = [];
         foreach ($pendientes as $k => $p) {
             [$estado, $error, $cuerpo] = ($resultados[$k] ?? [null, 'Sin respuesta']) + [2 => null];
-            $this->repo->marcarRevisada((int) $p['id'], $estado, $error, $tiempos[$k] ?? null);
             $base = $finales[$k] ?? (string) $p['url'];
+            // Hosting con la cuenta suspendida (cPanel redirige todo a esta página).
+            if (str_contains($base, 'suspendedpage')) {
+                $error = 'El hosting suspendió el sitio';
+            }
+            $this->repo->marcarRevisada((int) $p['id'], $estado, $error, $tiempos[$k] ?? null);
             // Solo se leen los enlaces de páginas del sitio (no de otro dominio al que haya redirigido).
             if ($cuerpo !== null && $estado !== null && $estado < 300 && (int) $p['profundidad'] < self::MAX_PROFUNDIDAD
                 && self::dominio((string) parse_url($base, PHP_URL_HOST)) === $dominio) {
