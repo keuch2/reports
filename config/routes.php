@@ -80,6 +80,8 @@ return function (Router $router): void {
     $router->post('/admin/google/sincronizar', [GoogleConexionController::class, 'sincronizar'], $adminCsrf);
     $router->post('/admin/google/desconectar', [GoogleConexionController::class, 'desconectar'], $adminCsrf);
     $router->post('/admin/google/importar', [GoogleConexionController::class, 'importar'], $adminCsrf);
+    $router->post('/admin/google/search-console/{id}/marca', [GoogleConexionController::class, 'guardarTerminosMarca'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/asignar-search-console', [AdminClienteController::class, 'asignarSearchConsole'], $adminCsrf);
 
     // TikTok Ads: conexión OAuth, sincronización de cuentas e importación por tramos.
     $router->get('/admin/tiktok', [TiktokConexionController::class, 'mostrar'], $admin);
@@ -130,6 +132,7 @@ return function (Router $router): void {
     $router->get('/admin/clientes/{id}/analytics', [ReporteFuenteController::class, 'analyticsDashboard'], $admin);
     $router->get('/admin/clientes/{id}/analytics/reporte', [ReporteFuenteController::class, 'analyticsPrevia'], $admin);
     $router->post('/admin/clientes/{id}/analytics/reporte.pdf', [ReporteFuenteController::class, 'analyticsPdf'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/analytics/actualizar', [ReporteFuenteController::class, 'analyticsActualizar'], $adminCsrf);
     $router->get('/admin/clientes/{id}/redes', [ReporteFuenteController::class, 'redesDashboard'], $admin);
     $router->get('/admin/clientes/{id}/redes/reporte', [ReporteFuenteController::class, 'redesPrevia'], $admin);
     $router->post('/admin/clientes/{id}/redes/reporte.pdf', [ReporteFuenteController::class, 'redesPdf'], $adminCsrf);
@@ -209,6 +212,7 @@ return function (Router $router): void {
     $router->get('/cliente/analytics', [ReporteFuenteController::class, 'analyticsDashboard'], $cliente);
     $router->get('/cliente/analytics/reporte', [ReporteFuenteController::class, 'analyticsPrevia'], $cliente);
     $router->post('/cliente/analytics/reporte.pdf', [ReporteFuenteController::class, 'analyticsPdf'], $clienteCsrf);
+    $router->post('/cliente/analytics/actualizar', [ReporteFuenteController::class, 'analyticsActualizar'], $clienteCsrf);
     $router->get('/cliente/redes', [ReporteFuenteController::class, 'redesDashboard'], $cliente);
     $router->get('/cliente/redes/reporte', [ReporteFuenteController::class, 'redesPrevia'], $cliente);
     $router->post('/cliente/redes/reporte.pdf', [ReporteFuenteController::class, 'redesPdf'], $clienteCsrf);

@@ -15,6 +15,7 @@
  * @var \MisterCo\Reports\Domain\SeleccionCampanias|null $seleccion Campañas elegidas (opcional).
  * @var list<array{id:int, nombre:string, detalle?:string}>|null $campanias_opciones Campañas para elegir;
  *      con más de una aparece el selector "Campañas" y la selección viaja en todos los links y en el PDF.
+ * @var array<string, string|int>|null $parametros_extra Otros parámetros que deben viajar igual (p. ej. propiedad y sitio de Analytics).
  */
 
 use MisterCo\Reports\Domain\PeriodoReporte;
@@ -24,7 +25,7 @@ $exportar = $exportar ?? null;
 $seleccion = $seleccion ?? SeleccionCampanias::todas();
 $opciones = $campanias_opciones ?? [];
 $conSelector = count($opciones) > 1;
-$paramsSeleccion = $seleccion->parametros();
+$paramsSeleccion = $seleccion->parametros() + array_map('strval', array_filter($parametros_extra ?? [], static fn ($v) => $v !== null && $v !== ''));
 $camposSeleccion = static function () use ($paramsSeleccion, $view): string {
     $html = '';
     foreach ($paramsSeleccion as $k => $v) {

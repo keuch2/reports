@@ -21,6 +21,7 @@ final class GoogleApiClient
     private const ADS_URI = 'https://googleads.googleapis.com';
     private const GA_ADMIN_URI = 'https://analyticsadmin.googleapis.com/v1beta';
     private const GA_DATA_URI = 'https://analyticsdata.googleapis.com/v1beta';
+    private const SC_URI = 'https://www.googleapis.com/webmasters/v3';
     private const MAX_REINTENTOS = 3;
     private const FILAS_POR_PAGINA_GA = 10000;
 
@@ -123,6 +124,62 @@ final class GoogleApiClient
             }
             $offset += count($filas);
         } while ($filas !== [] && $offset < (int) ($resp['rowCount'] ?? 0));
+    }
+
+    /**
+     * Una consulta de GA4 Data API (runReport) de una sola página, con las
+     * filas ya como arrays asociativos por nombre de dimensión y métrica.
+     * Para rankings (top N), con `limit` y `orderBys` en el body.
+     *
+     * @param array<string, mixed> $body dateRanges, dimensions, metrics, orderBys, limit, dimensionFilter…
+     * @return list<array<string, string>>
+     */
+    public function gaConsulta(string $propertyId, array $body): array
+    {
+        $resp = $this->pedir('POST', self::GA_DATA_URI . "/properties/{$propertyId}:runReport", $this->headersBase(), $body + ['limit' => 1000]);
+        $dims = array_map(static fn ($h) => (string) $h['name'], $resp['dimensionHeaders'] ?? []);
+        $mets = array_map(static fn ($h) => (string) $h['name'], $resp['metricHeaders'] ?? []);
+        $filas = [];
+        foreach ($resp['rows'] ?? [] as $fila) {
+            $f = [];
+            foreach ($dims as $i => $d) {
+                $f[$d] = (string) ($fila['dimensionValues'][$i]['value'] ?? '');
+            }
+            foreach ($mets as $i => $m) {
+                $f[$m] = (string) ($fila['metricValues'][$i]['value'] ?? '0');
+            }
+            $filas[] = $f;
+        }
+
+        return $filas;
+    }
+
+    /**
+     * Sitios de Search Console accesibles con la cuenta.
+     *
+     * @return list<array{siteUrl: string, permissionLevel: string}>
+     */
+    public function scSitios(): array
+    {
+        $resp = $this->pedir('GET', self::SC_URI . '/sites', $this->headersBase());
+
+        return array_values(array_map(static fn ($s) => [
+            'siteUrl' => (string) ($s['siteUrl'] ?? ''),
+            'permissionLevel' => (string) ($s['permissionLevel'] ?? ''),
+        ], $resp['siteEntry'] ?? []));
+    }
+
+    /**
+     * Search Analytics de un sitio (clics, impresiones, CTR y posición).
+     *
+     * @param array<string, mixed> $body startDate, endDate, dimensions, rowLimit, dimensionFilterGroups…
+     * @return list<array<string, mixed>> Filas con keys (valores de las dimensiones) y métricas.
+     */
+    public function scConsulta(string $siteUrl, array $body): array
+    {
+        $resp = $this->pedir('POST', self::SC_URI . '/sites/' . rawurlencode($siteUrl) . '/searchAnalytics/query', $this->headersBase(), $body);
+
+        return array_values($resp['rows'] ?? []);
     }
 
     /** @return array<string, string> */

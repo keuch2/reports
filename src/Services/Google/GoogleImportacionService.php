@@ -7,6 +7,7 @@ namespace MisterCo\Reports\Services\Google;
 use MisterCo\Reports\Repositories\GoogleAdsRepository;
 use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
 use MisterCo\Reports\Repositories\ImportacionGoogleRepository;
+use MisterCo\Reports\Repositories\SearchConsoleRepository;
 use RuntimeException;
 use Throwable;
 
@@ -41,6 +42,7 @@ final class GoogleImportacionService
         private readonly GoogleAdsRepository $adsRepo,
         private readonly GoogleAnalyticsRepository $gaRepo,
         private readonly ImportacionGoogleRepository $importacionRepo,
+        private readonly SearchConsoleRepository $searchConsole,
     ) {
     }
 
@@ -50,7 +52,7 @@ final class GoogleImportacionService
      * solo con `$conexionId`). Cada propiedad/cuenta queda asociada a la
      * conexión que la encontró, que es la que se usa para importarla.
      *
-     * @return array{conexiones:int, cuentas_ads:int, propiedades_ga4:int, avisos:list<string>}
+     * @return array{conexiones:int, cuentas_ads:int, propiedades_ga4:int, sitios_search_console:int, avisos:list<string>}
      * @throws GoogleApiException Si no hay ninguna cuenta de Google conectada.
      */
     public function sincronizar(?int $conexionId = null): array
@@ -66,6 +68,7 @@ final class GoogleImportacionService
         $avisos = [];
         $cuentasAds = 0;
         $propiedades = 0;
+        $sitios = 0;
         if (!$this->tokenService->adsDisponible()) {
             $avisos[] = 'Google Ads no se sincronizó: falta GOOGLE_ADS_DEVELOPER_TOKEN en el .env.';
         }
@@ -90,10 +93,28 @@ final class GoogleImportacionService
             } catch (GoogleApiException $e) {
                 $avisos[] = $prefijo . 'Google Analytics: ' . $e->getMessage();
             }
+            if (GoogleTokenService::tieneSearchConsole($conexion)) {
+                try {
+                    foreach ($cliente->scSitios() as $sitio) {
+                        if ($sitio['siteUrl'] === '' || $sitio['permissionLevel'] === 'siteUnverifiedUser') {
+                            continue;
+                        }
+                        $this->searchConsole->upsertSitio($sitio['siteUrl'], $sitio['permissionLevel'], $id);
+                        $sitios++;
+                    }
+                } catch (GoogleApiException $e) {
+                    $avisos[] = $prefijo . 'Search Console: ' . $e->getMessage();
+                }
+            } else {
+                $avisos[] = $conexion['nombre'] . ': reconectala para habilitar Search Console (necesita un permiso nuevo).';
+            }
             $this->tokenService->marcarSincronizada($id);
         }
 
-        return ['conexiones' => count($conexiones), 'cuentas_ads' => $cuentasAds, 'propiedades_ga4' => $propiedades, 'avisos' => $avisos];
+        return [
+            'conexiones' => count($conexiones), 'cuentas_ads' => $cuentasAds, 'propiedades_ga4' => $propiedades,
+            'sitios_search_console' => $sitios, 'avisos' => $avisos,
+        ];
     }
 
     /**

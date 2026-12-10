@@ -13,6 +13,7 @@ use MisterCo\Reports\Domain\Usuario;
 use MisterCo\Reports\Repositories\GoogleAdsRepository;
 use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
 use MisterCo\Reports\Repositories\ImportacionGoogleRepository;
+use MisterCo\Reports\Repositories\SearchConsoleRepository;
 use MisterCo\Reports\Services\AuditService;
 use MisterCo\Reports\Services\Google\GoogleApiException;
 use MisterCo\Reports\Services\Google\GoogleImportacionService;
@@ -43,9 +44,12 @@ final class GoogleConexionController
         $cuentasAds = $this->container->get(GoogleAdsRepository::class)->listarCuentas();
         $propiedades = $this->container->get(GoogleAnalyticsRepository::class)->listarPropiedades();
         $contar = static fn (array $filas, int $id): int => count(array_filter($filas, static fn ($f) => (int) $f['conexion_id'] === $id));
+        $sitiosSc = $this->container->get(SearchConsoleRepository::class)->listarSitios();
         foreach ($conexiones as $i => $c) {
             $conexiones[$i]['propiedades_ga4'] = $contar($propiedades, (int) $c['id']);
             $conexiones[$i]['cuentas_ads'] = $contar($cuentasAds, (int) $c['id']);
+            $conexiones[$i]['sitios_sc'] = $contar($sitiosSc, (int) $c['id']);
+            $conexiones[$i]['search_console'] = GoogleTokenService::tieneSearchConsole($c);
         }
 
         return Response::html($this->container->get(View::class)->render('admin/google_conexion', [
@@ -57,6 +61,7 @@ final class GoogleConexionController
             'oauth_redirect_uri' => $oauth->redirectUri(),
             'cuentas_ads' => $cuentasAds,
             'propiedades_ga4' => $propiedades,
+            'sitios_search_console' => $sitiosSc,
             'error' => $session->getFlash('error'),
             'success' => $session->getFlash('success'),
         ]));
@@ -128,7 +133,7 @@ final class GoogleConexionController
 
         $tokenService = $this->container->get(GoogleTokenService::class);
         try {
-            ['refresh_token' => $refresh, 'email' => $email] = $this->container->get(GoogleOAuthService::class)->intercambiarCodigo($code);
+            ['refresh_token' => $refresh, 'email' => $email, 'alcances' => $alcances] = $this->container->get(GoogleOAuthService::class)->intercambiarCodigo($code);
             $tokenService->clienteCon($refresh); // valida que el refresh token sirva
         } catch (GoogleApiException $e) {
             $session->flash('error', 'No se pudo completar la conexión: ' . $e->getMessage());
@@ -136,7 +141,7 @@ final class GoogleConexionController
             return Response::redirect('/admin/google');
         }
 
-        $conexionId = $tokenService->guardarConexion($refresh, $email, $usuario->id);
+        $conexionId = $tokenService->guardarConexion($refresh, $email, $usuario->id, $alcances);
         $this->container->get(AuditService::class)->registrar(
             'google.oauth_conectado', $usuario, $request->ip, $request->userAgent, 'google_conexion', (string) $conexionId,
             ['email' => $email]
@@ -193,6 +198,27 @@ final class GoogleConexionController
         return Response::redirect('/admin/google');
     }
 
+    /**
+     * Términos que identifican las búsquedas de marca de un sitio de Search
+     * Console (separados por coma), para el informe web.
+     */
+    public function guardarTerminosMarca(Request $request): Response
+    {
+        $repo = $this->container->get(SearchConsoleRepository::class);
+        $id = (int) ($request->attributes['id'] ?? 0);
+        if ($repo->buscar($id) !== null) {
+            $terminos = implode(', ', array_filter(array_map('trim', explode(',', (string) $request->input('terminos_marca', '')))));
+            $repo->guardarTerminosMarca($id, $terminos);
+            $this->container->get(AuditService::class)->registrar(
+                'search_console.terminos_marca', $request->attributes['usuario'], $request->ip, $request->userAgent,
+                'search_console_sitio', (string) $id, ['terminos' => $terminos]
+            );
+            $this->container->get(Session::class)->flash('success', 'Términos de marca guardados.');
+        }
+
+        return Response::redirect('/admin/google#search-console');
+    }
+
     /** Importa una cuenta de Google Ads o una propiedad GA4 (`origen` = "ads:ID" | "ga4:ID"). */
     public function importar(Request $request): Response
     {
@@ -246,7 +272,7 @@ final class GoogleConexionController
     private function sincronizarYResumir(?int $conexionId = null): string
     {
         $r = $this->container->get(GoogleImportacionService::class)->sincronizar($conexionId);
-        $msg = "Se sincronizaron {$r['cuentas_ads']} cuentas de Google Ads y {$r['propiedades_ga4']} propiedades de Google Analytics"
+        $msg = "Se sincronizaron {$r['cuentas_ads']} cuentas de Google Ads, {$r['propiedades_ga4']} propiedades de Google Analytics y {$r['sitios_search_console']} sitios de Search Console"
             . ($r['conexiones'] > 1 ? " de {$r['conexiones']} cuentas de Google." : '.');
         if ($r['avisos'] !== []) {
             $msg .= ' Avisos: ' . implode(' · ', $r['avisos']);

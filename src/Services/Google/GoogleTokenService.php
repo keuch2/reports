@@ -50,12 +50,23 @@ final class GoogleTokenService
     }
 
     /** Guarda (o renueva, si ya estaba) la conexión de una cuenta de Google y devuelve su id. */
-    public function guardarConexion(string $refreshToken, ?string $email, int $usuarioId): int
+    public function guardarConexion(string $refreshToken, ?string $email, int $usuarioId, ?string $alcances = null): int
     {
         // Sin email (no debería pasar: pedimos el scope email) se distingue por el token.
         $cuenta = $email ?? 'sin-email-' . substr(sha1($refreshToken), 0, 12);
 
-        return $this->conexiones->guardar(self::PLATAFORMA, $cuenta, $email ?? 'Cuenta de Google', $refreshToken, $usuarioId);
+        return $this->conexiones->guardar(self::PLATAFORMA, $cuenta, $email ?? 'Cuenta de Google', $refreshToken, $usuarioId, $alcances);
+    }
+
+    /**
+     * ¿La conexión otorgó acceso a Search Console? Las conectadas antes de
+     * pedir ese permiso (alcances vacío) tienen que reconectarse.
+     *
+     * @param array<string, mixed> $conexion
+     */
+    public static function tieneSearchConsole(array $conexion): bool
+    {
+        return str_contains((string) ($conexion['alcances'] ?? ''), GoogleOAuthService::ALCANCE_SEARCH_CONSOLE);
     }
 
     public function borrarConexion(int $id): void

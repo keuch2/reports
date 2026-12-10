@@ -7,6 +7,7 @@
 /** @var string $oauth_redirect_uri */
 /** @var list<array<string,mixed>> $cuentas_ads */
 /** @var list<array<string,mixed>> $propiedades_ga4 */
+/** @var list<array<string,mixed>> $sitios_search_console */
 /** @var string|null $error */
 /** @var string|null $success */
 $tiene_token = $conexiones !== [];
@@ -38,13 +39,15 @@ $fecha = static fn (?string $f): string => $f ? date('d/m/Y H:i', strtotime($f))
         <?php else: ?>
             <div class="tabla-scroll">
                 <table class="table table--datos">
-                    <thead><tr><th scope="col">Cuenta de Google</th><th scope="col" class="num">Propiedades GA4</th><th scope="col" class="num">Cuentas de Ads</th><th scope="col">Última sincronización</th><th scope="col">Acciones</th></tr></thead>
+                    <thead><tr><th scope="col">Cuenta de Google</th><th scope="col" class="num">Propiedades GA4</th><th scope="col" class="num">Cuentas de Ads</th><th scope="col">Search Console</th><th scope="col">Última sincronización</th><th scope="col">Acciones</th></tr></thead>
                     <tbody>
                     <?php foreach ($conexiones as $c): ?>
                         <tr>
                             <td><?= $view->icono('check', 14) ?> <strong><?= $view->e((string) $c['nombre']) ?></strong><br><small class="muted">Conectada el <?= $view->e($fecha((string) $c['creado_en'])) ?></small></td>
                             <td class="num"><?= (int) $c['propiedades_ga4'] ?></td>
                             <td class="num"><?= (int) $c['cuentas_ads'] ?></td>
+                            <td><?php if ($c['search_console']): ?><?= (int) $c['sitios_sc'] ?> sitio<?= (int) $c['sitios_sc'] === 1 ? '' : 's' ?>
+                                <?php else: ?><a href="<?= $view->url('/admin/google/oauth/iniciar') ?>" class="badge badge--fallida" title="Reconectá esta cuenta (eligiéndola en Google) para dar el permiso de Search Console">Reconectar</a><?php endif; ?></td>
                             <td><small><?= $view->e($fecha($c['ultima_sincronizacion_en'] ?? null)) ?></small></td>
                             <td style="white-space:nowrap;display:flex;gap:0.25rem">
                                 <form method="POST" action="<?= $view->url('/admin/google/sincronizar') ?>">
@@ -144,6 +147,32 @@ $fecha = static fn (?string $f): string => $f ? date('d/m/Y H:i', strtotime($f))
                         <td><?= $p['conexion_nombre'] ? $view->e((string) $p['conexion_nombre']) : '<span class="muted">Sin conexión</span>' ?></td>
                         <td><?= $view->e((string) ($p['moneda'] ?? '—')) ?></td>
                         <td><?= $view->e((string) ($p['ultima_sincronizacion_en'] ?? '—')) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </article>
+    <article class="card" id="search-console">
+        <h2>Sitios de Search Console (<?= count($sitios_search_console) ?>)</h2>
+        <p class="muted">Se usan en el bloque "Posicionamiento en Google" del informe web. Los <strong>términos de marca</strong> separan las búsquedas de la marca (ej. <code>automaq, cat, caterpillar</code>) de las genéricas de productos; sin términos se usa el nombre del dominio.</p>
+        <?php if ($sitios_search_console === []): ?>
+            <p class="muted">Sin sitios sincronizados. Las cuentas de Google tienen que reconectarse una vez para dar el permiso de Search Console y luego sincronizarse.</p>
+        <?php else: ?>
+            <table class="table">
+                <thead><tr><th>Sitio</th><th>Conexión</th><th>Términos de marca</th></tr></thead>
+                <tbody>
+                <?php foreach ($sitios_search_console as $s): ?>
+                    <tr>
+                        <td><code><?= $view->e((string) $s['site_url']) ?></code><br><small class="muted"><?= $view->e((string) ($s['permiso'] ?? '')) ?></small></td>
+                        <td><?= $s['conexion_nombre'] ? $view->e((string) $s['conexion_nombre']) : '<span class="muted">Sin conexión</span>' ?></td>
+                        <td>
+                            <form method="POST" action="<?= $view->url('/admin/google/search-console/' . (int) $s['id'] . '/marca') ?>" style="display:flex;gap:0.5rem">
+                                <?= $view->csrfField() ?>
+                                <input class="field__input field__input--compacto" type="text" name="terminos_marca" value="<?= $view->e((string) ($s['terminos_marca'] ?? '')) ?>" placeholder="marca, otra marca" style="min-width:14rem">
+                                <button type="submit" class="btn btn--secondary btn--sm">Guardar</button>
+                            </form>
+                        </td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

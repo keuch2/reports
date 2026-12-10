@@ -182,11 +182,12 @@ final class ClienteRepository
         $row = $this->db->selectOne(
             'SELECT EXISTS(SELECT 1 FROM permisos_cliente_campania WHERE cliente_id = :c1) AS meta,
                     EXISTS(SELECT 1 FROM permisos_cliente_google_ads_campania WHERE cliente_id = :c2) AS google_ads,
-                    EXISTS(SELECT 1 FROM permisos_cliente_ga4_propiedad WHERE cliente_id = :c3) AS analytics,
+                    (EXISTS(SELECT 1 FROM permisos_cliente_ga4_propiedad WHERE cliente_id = :c3)
+                     OR EXISTS(SELECT 1 FROM permisos_cliente_search_console WHERE cliente_id = :c7)) AS analytics,
                     (EXISTS(SELECT 1 FROM permisos_cliente_meta_pagina WHERE cliente_id = :c4)
                      OR EXISTS(SELECT 1 FROM permisos_cliente_instagram WHERE cliente_id = :c5)) AS redes,
                     EXISTS(SELECT 1 FROM permisos_cliente_tiktok_campania WHERE cliente_id = :c6) AS tiktok',
-            ['c1' => $clienteId, 'c2' => $clienteId, 'c3' => $clienteId, 'c4' => $clienteId, 'c5' => $clienteId, 'c6' => $clienteId]
+            ['c1' => $clienteId, 'c2' => $clienteId, 'c3' => $clienteId, 'c4' => $clienteId, 'c5' => $clienteId, 'c6' => $clienteId, 'c7' => $clienteId]
         );
 
         return [

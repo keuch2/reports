@@ -31,5 +31,6 @@ $volver = $view->url($base) . '?' . $seleccion->conPeriodo($periodo);
         'meses_disponibles' => $meses_disponibles,
         'seleccion' => $seleccion,
         'campanias_opciones' => $campanias_opciones,
+        'parametros_extra' => $parametros_extra ?? [],
     ]) ?>
 </section>

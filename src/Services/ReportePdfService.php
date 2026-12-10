@@ -225,13 +225,15 @@ final class ReportePdfService
      */
     public function generarAnalytics(
         int $clienteId,
+        array $datos,
         string $desde,
         string $hasta,
         int $generadoPorUsuarioId,
         ?string $comentarios = null,
         bool $marcaDeAgua = false,
     ): array {
-        return $this->generarConPlantilla('pdf/google_analytics', 'google_analytics', $this->google->datosAnalytics($clienteId, $desde, $hasta),
+        // $datos = AnaliticaWebService::datos(): el mismo informe web que la pantalla.
+        return $this->generarConPlantilla('pdf/google_analytics', 'google_analytics', $datos,
             $clienteId, $desde, $hasta, $generadoPorUsuarioId, $comentarios, $marcaDeAgua);
     }
 

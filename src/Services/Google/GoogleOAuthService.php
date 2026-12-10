@@ -25,7 +25,11 @@ final class GoogleOAuthService
         'email',
         'https://www.googleapis.com/auth/adwords',
         'https://www.googleapis.com/auth/analytics.readonly',
+        self::ALCANCE_SEARCH_CONSOLE,
     ];
+
+    /** Lectura de Search Console (consultas de búsqueda, impresiones, posiciones). */
+    public const ALCANCE_SEARCH_CONSOLE = 'https://www.googleapis.com/auth/webmasters.readonly';
 
     public function __construct(
         private readonly string $clientId,
@@ -63,7 +67,7 @@ final class GoogleOAuthService
     /**
      * Canjea el `code` del callback por el refresh token y el email de la cuenta.
      *
-     * @return array{refresh_token: string, email: ?string}
+     * @return array{refresh_token: string, email: ?string, alcances: string}
      * @throws GoogleApiException
      */
     public function intercambiarCodigo(string $code): array
@@ -83,6 +87,8 @@ final class GoogleOAuthService
         return [
             'refresh_token' => (string) $json['refresh_token'],
             'email' => $this->emailDelIdToken((string) ($json['id_token'] ?? '')),
+            // Permisos que el usuario realmente otorgó (puede destildar alguno).
+            'alcances' => (string) ($json['scope'] ?? ''),
         ];
     }
 

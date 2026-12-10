@@ -12,6 +12,8 @@
 /** @var list<int> $tiktok_ids_asignadas */
 /** @var list<array<string,mixed>> $ga4_propiedades */
 /** @var list<int> $ga4_ids_asignadas */
+/** @var list<array<string,mixed>> $sc_sitios */
+/** @var list<int> $sc_ids_asignados */
 /** @var list<array<string,mixed>> $redes_paginas */
 /** @var list<int> $redes_paginas_asignadas */
 /** @var list<int> $redes_instagram_asignadas */
@@ -369,6 +371,35 @@ $instagramSet = array_flip($redes_instagram_asignadas);
                 </table>
                 <div class="form-actions">
                     <button type="submit" class="btn btn--primary">Guardar propiedades de Analytics</button>
+                </div>
+            </form>
+        <?php endif; ?>
+    </article>
+
+    <article class="card">
+        <h2>Search Console (<?= count($sc_ids_asignados) ?> asignados)</h2>
+        <p class="muted">Marcá el sitio de Search Console del cliente: suma el bloque "Posicionamiento en Google" a su informe web de Analytics.</p>
+        <?php if ($sc_sitios === []): ?>
+            <p class="muted">No hay sitios de Search Console sincronizados. Reconectá la cuenta de Google en <a href="<?= $view->url('/admin/google') ?>">Admin → Google</a> para dar ese permiso.</p>
+        <?php else:
+            $scSet = array_flip($sc_ids_asignados);
+        ?>
+            <form method="POST" action="<?= $view->url('/admin/clientes/' . ((int) $cliente['id']) . '/asignar-search-console') ?>">
+                <?= $view->csrfField() ?>
+                <table class="table">
+                    <thead><tr><th style="width:50px"></th><th>Sitio</th><th>Conexión</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($sc_sitios as $s): ?>
+                        <tr>
+                            <td><input type="checkbox" name="sc_sitios[]" value="<?= (int) $s['id'] ?>" <?= isset($scSet[(int) $s['id']]) ? 'checked' : '' ?>></td>
+                            <td><code><?= $view->e((string) $s['site_url']) ?></code></td>
+                            <td><?= $view->e((string) ($s['conexion_nombre'] ?? '—')) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn--primary">Guardar sitios de Search Console</button>
                 </div>
             </form>
         <?php endif; ?>

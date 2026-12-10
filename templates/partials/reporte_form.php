@@ -10,6 +10,7 @@
  * @var list<string> $meses_disponibles
  * @var \MisterCo\Reports\Domain\SeleccionCampanias|null $seleccion Campañas elegidas en el dashboard (opcional).
  * @var list<array{id:int, nombre:string}>|null $campanias_opciones Para mostrar los nombres de las elegidas.
+ * @var array<string, string|int>|null $parametros_extra Parámetros que viajan ocultos al PDF (p. ej. propiedad y sitio).
  */
 
 $seleccion = $seleccion ?? null;
@@ -28,6 +29,9 @@ $formatMes = static function (string $yyyymm) use ($mesesNombre): string {
 <article class="card">
     <form method="POST" action="<?= $view->e($action) ?>" class="form-stack" data-reporte-form>
         <?= $view->csrfField() ?>
+        <?php foreach (array_filter($parametros_extra ?? [], static fn ($v) => $v !== null && $v !== '') as $k => $v): ?>
+            <input type="hidden" name="<?= $view->e((string) $k) ?>" value="<?= $view->e((string) $v) ?>">
+        <?php endforeach; ?>
         <?php if ($elegidas !== []): ?>
             <input type="hidden" name="campanias" value="<?= $view->e(implode(',', $seleccion->ids)) ?>">
             <div class="alert alert--success">

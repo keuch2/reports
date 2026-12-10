@@ -12,6 +12,7 @@ use MisterCo\Reports\Domain\PeriodoReporte;
 use MisterCo\Reports\Domain\SeleccionCampanias;
 use MisterCo\Reports\Domain\Usuario;
 use MisterCo\Reports\Repositories\ClienteRepository;
+use MisterCo\Reports\Services\AnaliticaWebService;
 use MisterCo\Reports\Services\AuditService;
 use MisterCo\Reports\Services\GoogleReporteService;
 use MisterCo\Reports\Services\RedesReporteService;
@@ -155,7 +156,7 @@ final class ReporteFuenteController
         $google = $this->container->get(GoogleReporteService::class);
         $datos = match ($fuente) {
             'ads' => $google->datosAds($ctx['cliente_id'], $periodo->desde, $periodo->hasta, $seleccion->filtro()),
-            'analytics' => $google->datosAnalytics($ctx['cliente_id'], $periodo->desde, $periodo->hasta),
+            'analytics' => $this->datosAnaliticaWeb($request, $ctx['cliente_id'], $periodo),
             'redes' => $this->container->get(RedesReporteService::class)->datos($ctx['cliente_id'], $periodo->desde, $periodo->hasta),
             'tiktok' => $this->container->get(TiktokReporteService::class)->datos($ctx['cliente_id'], $periodo, $seleccion->filtro()),
         };
@@ -179,6 +180,10 @@ final class ReporteFuenteController
         [$seleccion, $opciones] = $this->seleccion($request, $fuente, $ctx['cliente_id']);
 
         return Response::html($this->container->get(View::class)->render('google/reporte_previa', $ctx['vista'] + [
+            // Analytics: la propiedad y el sitio elegidos en el informe van al PDF.
+            'parametros_extra' => $fuente === 'analytics'
+                ? array_filter(['propiedad' => (int) $request->input('propiedad', 0), 'sitio' => (int) $request->input('sitio', 0)])
+                : [],
             'seleccion' => $seleccion,
             'campanias_opciones' => $opciones,
             'titulo' => 'Generar reporte · ' . self::FUENTES[$fuente]['nombre'],
@@ -208,7 +213,8 @@ final class ReporteFuenteController
         $pdfService = $this->container->get(ReportePdfService::class);
         $pdf = match ($fuente) {
             'ads' => $pdfService->generarGoogleAds($clienteId, $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua, $seleccion->filtro()),
-            'analytics' => $pdfService->generarAnalytics($clienteId, $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua),
+            'analytics' => $pdfService->generarAnalytics($clienteId, $this->datosAnaliticaWeb($request, $clienteId, $periodo) + ['periodo' => $periodo],
+                $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua),
             'redes' => $pdfService->generarRedes($clienteId, $periodo->desde, $periodo->hasta, $usuario->id, $comentarios, $marcaDeAgua),
             'tiktok' => $pdfService->generarTiktok($clienteId, $periodo, $usuario->id, $comentarios, $marcaDeAgua, $seleccion->filtro()),
         };
@@ -247,7 +253,7 @@ final class ReporteFuenteController
         $google = $this->container->get(GoogleReporteService::class);
         $asignado = match ($fuente) {
             'ads' => $google->tieneGoogleAds($clienteId),
-            'analytics' => $google->tieneAnalytics($clienteId),
+            'analytics' => $this->container->get(AnaliticaWebService::class)->tieneDatos($clienteId),
             'redes' => $this->container->get(RedesReporteService::class)->tieneRedes($clienteId),
             'tiktok' => $this->container->get(TiktokReporteService::class)->tieneTiktok($clienteId),
         };
@@ -275,7 +281,7 @@ final class ReporteFuenteController
 
         return match ($fuente) {
             'ads' => $google->mesesAds($clienteId),
-            'analytics' => $google->mesesAnalytics($clienteId),
+            'analytics' => AnaliticaWebService::meses(),
             'redes' => $this->container->get(RedesReporteService::class)->meses($clienteId),
             'tiktok' => $this->container->get(TiktokReporteService::class)->meses($clienteId),
         };
@@ -302,6 +308,46 @@ final class ReporteFuenteController
             SeleccionCampanias::desdeRequest($request, array_map('intval', array_column($campanias, 'id'))),
             SeleccionCampanias::opciones($campanias),
         ];
+    }
+
+    /**
+     * "Actualizar datos" del informe web: vacía el caché de la propiedad y el
+     * sitio elegidos para que se vuelvan a consultar a Google.
+     */
+    public function analyticsActualizar(Request $request): Response
+    {
+        $ctx = $this->contexto($request, 'analytics');
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $propiedad = (int) $request->input('propiedad', 0);
+        $sitio = (int) $request->input('sitio', 0);
+        $ga = $this->container->get(\MisterCo\Reports\Repositories\GoogleAnalyticsRepository::class)->idsAsignadas($ctx['cliente_id']);
+        $sc = $this->container->get(\MisterCo\Reports\Repositories\SearchConsoleRepository::class)->idsAsignados($ctx['cliente_id']);
+        $this->container->get(AnaliticaWebService::class)->olvidar(
+            in_array($propiedad, $ga, true) ? $propiedad : null,
+            in_array($sitio, $sc, true) ? $sitio : null,
+        );
+        $query = http_build_query(array_filter([
+            'propiedad' => $propiedad ?: null, 'sitio' => $sitio ?: null,
+            'mes' => $request->input('mes'), 'desde' => $request->input('desde'), 'hasta' => $request->input('hasta'),
+        ]));
+
+        return Response::redirect($ctx['vista']['base'] . ($query !== '' ? '?' . $query : ''));
+    }
+
+    /**
+     * Informe web (GA4 + Search Console) con la propiedad y el sitio elegidos.
+     *
+     * @return array<string, mixed>
+     */
+    private function datosAnaliticaWeb(Request $request, int $clienteId, PeriodoReporte $periodo): array
+    {
+        $propiedad = (int) $request->input('propiedad', 0);
+        $sitio = (int) $request->input('sitio', 0);
+
+        return $this->container->get(AnaliticaWebService::class)
+            ->datos($clienteId, $periodo, $propiedad > 0 ? $propiedad : null, $sitio > 0 ? $sitio : null);
     }
 
     /** Clave de la fuente en el riel del cliente y en las pestañas del admin. */

@@ -24,7 +24,7 @@ final class ConexionRepository
     public function listar(string $plataforma): array
     {
         return $this->db->select(
-            'SELECT id, plataforma, cuenta_externa, nombre, creado_en, ultima_sincronizacion_en
+            'SELECT id, plataforma, cuenta_externa, nombre, alcances, creado_en, ultima_sincronizacion_en
                FROM conexiones WHERE plataforma = :p ORDER BY nombre',
             ['p' => $plataforma]
         );
@@ -34,7 +34,7 @@ final class ConexionRepository
     public function buscar(string $plataforma, int $id): ?array
     {
         return $this->db->selectOne(
-            'SELECT id, plataforma, cuenta_externa, nombre, creado_en, ultima_sincronizacion_en
+            'SELECT id, plataforma, cuenta_externa, nombre, alcances, creado_en, ultima_sincronizacion_en
                FROM conexiones WHERE plataforma = :p AND id = :id',
             ['p' => $plataforma, 'id' => $id]
         );
@@ -44,13 +44,14 @@ final class ConexionRepository
      * Guarda la conexión de una cuenta: si ya estaba conectada (misma cuenta
      * externa), le actualiza la credencial. Devuelve su id.
      */
-    public function guardar(string $plataforma, string $cuentaExterna, string $nombre, string $credencial, ?int $usuarioId): int
+    public function guardar(string $plataforma, string $cuentaExterna, string $nombre, string $credencial, ?int $usuarioId, ?string $alcances = null): int
     {
         $this->db->execute(
-            'INSERT INTO conexiones (plataforma, cuenta_externa, nombre, credencial_cifrada, creado_por_usuario_id)
-                  VALUES (:p, :c, :n, :cr, :u)
-                  ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), credencial_cifrada = VALUES(credencial_cifrada)',
-            ['p' => $plataforma, 'c' => $cuentaExterna, 'n' => $nombre, 'cr' => $this->encryptor->encrypt($credencial), 'u' => $usuarioId]
+            'INSERT INTO conexiones (plataforma, cuenta_externa, nombre, credencial_cifrada, alcances, creado_por_usuario_id)
+                  VALUES (:p, :c, :n, :cr, :a, :u)
+                  ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), credencial_cifrada = VALUES(credencial_cifrada),
+                                          alcances = VALUES(alcances)',
+            ['p' => $plataforma, 'c' => $cuentaExterna, 'n' => $nombre, 'cr' => $this->encryptor->encrypt($credencial), 'a' => $alcances, 'u' => $usuarioId]
         );
         $row = $this->db->selectOne(
             'SELECT id FROM conexiones WHERE plataforma = :p AND cuenta_externa = :c',

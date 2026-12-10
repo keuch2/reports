@@ -16,6 +16,7 @@ use MisterCo\Reports\Repositories\EntidadesMetaRepository;
 use MisterCo\Reports\Repositories\GoogleAdsRepository;
 use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
 use MisterCo\Reports\Repositories\RedesSocialesRepository;
+use MisterCo\Reports\Repositories\SearchConsoleRepository;
 use MisterCo\Reports\Repositories\TiktokAdsRepository;
 use MisterCo\Reports\Repositories\UsuarioRepository;
 use MisterCo\Reports\Services\AuditService;
@@ -145,6 +146,8 @@ final class ClienteController
             'google_ads_ids_asignadas' => $googleAds->idsAsignadas($id),
             'tiktok_cuentas' => $tiktokCuentas,
             'tiktok_ids_asignadas' => $tiktok->idsAsignadas($id),
+            'sc_sitios' => $this->container->get(SearchConsoleRepository::class)->listarSitios(),
+            'sc_ids_asignados' => $this->container->get(SearchConsoleRepository::class)->idsAsignados($id),
             'ga4_propiedades' => $analytics->listarPropiedades(),
             'ga4_ids_asignadas' => $analytics->idsAsignadas($id),
             'redes_paginas' => $this->container->get(RedesSocialesRepository::class)->listarPaginas(),
@@ -246,6 +249,25 @@ final class ClienteController
             'cliente', (string) $clienteId, ['cantidad' => count($ids), 'campania_ids' => $ids]
         );
         $this->container->get(Session::class)->flash('success', count($ids) . ' campaña(s) de TikTok Ads asignada(s) al cliente.');
+
+        return Response::redirect('/admin/clientes/' . $clienteId);
+    }
+
+    /** Reemplaza los sitios de Search Console asignados al cliente (informe web). */
+    public function asignarSearchConsole(Request $request): Response
+    {
+        $ids = $this->idsDelPost($request, 'sc_sitios');
+        $clienteId = (int) ($request->attributes['id'] ?? 0);
+        if ($this->container->get(ClienteRepository::class)->buscarPorId($clienteId) === null) {
+            return Response::redirect('/admin/clientes');
+        }
+
+        $this->container->get(SearchConsoleRepository::class)->reemplazarAsignados($clienteId, $ids);
+        $this->container->get(AuditService::class)->registrar(
+            'cliente.search_console_asignados', $request->attributes['usuario'], $request->ip, $request->userAgent,
+            'cliente', (string) $clienteId, ['cantidad' => count($ids), 'sitio_ids' => $ids]
+        );
+        $this->container->get(Session::class)->flash('success', count($ids) . ' sitio(s) de Search Console asignado(s) al cliente.');
 
         return Response::redirect('/admin/clientes/' . $clienteId);
     }

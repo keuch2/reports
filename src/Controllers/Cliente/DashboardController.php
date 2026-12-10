@@ -51,7 +51,7 @@ final class DashboardController
             if ($this->container->get(TiktokReporteService::class)->tieneTiktok($clienteId)) {
                 return Response::redirect('/cliente/tiktok-ads');
             }
-            if ($google->tieneAnalytics($clienteId)) {
+            if ($this->container->get(\MisterCo\Reports\Services\AnaliticaWebService::class)->tieneDatos($clienteId)) {
                 return Response::redirect('/cliente/analytics');
             }
             if ($this->container->get(RedesReporteService::class)->tieneRedes($clienteId)) {

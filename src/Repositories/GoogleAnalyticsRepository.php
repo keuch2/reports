@@ -136,7 +136,7 @@ final class GoogleAnalyticsRepository
     public function propiedadesDelCliente(int $clienteId): array
     {
         return $this->db->select(
-            'SELECT gp.id, gp.property_id, gp.nombre, gp.cuenta_nombre, gp.moneda
+            'SELECT gp.id, gp.property_id, gp.nombre, gp.cuenta_nombre, gp.moneda, gp.conexion_id
                FROM permisos_cliente_ga4_propiedad p
                JOIN ga4_propiedades gp ON gp.id = p.propiedad_id
               WHERE p.cliente_id = :c
