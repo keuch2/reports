@@ -133,6 +133,10 @@ return function (Router $router): void {
     $router->get('/admin/clientes/{id}/analytics/reporte', [ReporteFuenteController::class, 'analyticsPrevia'], $admin);
     $router->post('/admin/clientes/{id}/analytics/reporte.pdf', [ReporteFuenteController::class, 'analyticsPdf'], $adminCsrf);
     $router->post('/admin/clientes/{id}/analytics/actualizar', [ReporteFuenteController::class, 'analyticsActualizar'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/analytics/revision', [ReporteFuenteController::class, 'revisionIniciar'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/analytics/revision/{rid}/velocidad', [ReporteFuenteController::class, 'revisionVelocidad'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/analytics/revision/{rid}/enlaces', [ReporteFuenteController::class, 'revisionEnlaces'], $adminCsrf);
+    $router->post('/admin/clientes/{id}/analytics/revision/{rid}/finalizar', [ReporteFuenteController::class, 'revisionFinalizar'], $adminCsrf);
     $router->get('/admin/clientes/{id}/redes', [ReporteFuenteController::class, 'redesDashboard'], $admin);
     $router->get('/admin/clientes/{id}/redes/reporte', [ReporteFuenteController::class, 'redesPrevia'], $admin);
     $router->post('/admin/clientes/{id}/redes/reporte.pdf', [ReporteFuenteController::class, 'redesPdf'], $adminCsrf);
@@ -213,6 +217,10 @@ return function (Router $router): void {
     $router->get('/cliente/analytics/reporte', [ReporteFuenteController::class, 'analyticsPrevia'], $cliente);
     $router->post('/cliente/analytics/reporte.pdf', [ReporteFuenteController::class, 'analyticsPdf'], $clienteCsrf);
     $router->post('/cliente/analytics/actualizar', [ReporteFuenteController::class, 'analyticsActualizar'], $clienteCsrf);
+    $router->post('/cliente/analytics/revision', [ReporteFuenteController::class, 'revisionIniciar'], $clienteCsrf);
+    $router->post('/cliente/analytics/revision/{rid}/velocidad', [ReporteFuenteController::class, 'revisionVelocidad'], $clienteCsrf);
+    $router->post('/cliente/analytics/revision/{rid}/enlaces', [ReporteFuenteController::class, 'revisionEnlaces'], $clienteCsrf);
+    $router->post('/cliente/analytics/revision/{rid}/finalizar', [ReporteFuenteController::class, 'revisionFinalizar'], $clienteCsrf);
     $router->get('/cliente/redes', [ReporteFuenteController::class, 'redesDashboard'], $cliente);
     $router->get('/cliente/redes/reporte', [ReporteFuenteController::class, 'redesPrevia'], $cliente);
     $router->post('/cliente/redes/reporte.pdf', [ReporteFuenteController::class, 'redesPdf'], $clienteCsrf);

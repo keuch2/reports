@@ -7,6 +7,7 @@ namespace MisterCo\Reports\Services;
 use MisterCo\Reports\Domain\PeriodoReporte;
 use MisterCo\Reports\Repositories\CacheApiRepository;
 use MisterCo\Reports\Repositories\GoogleAnalyticsRepository;
+use MisterCo\Reports\Repositories\RevisionTecnicaRepository;
 use MisterCo\Reports\Repositories\SearchConsoleRepository;
 use MisterCo\Reports\Services\Google\GoogleApiClient;
 use MisterCo\Reports\Services\Google\GoogleApiException;
@@ -59,6 +60,7 @@ final class AnaliticaWebService
         private readonly GoogleAnalyticsRepository $ga,
         private readonly SearchConsoleRepository $sc,
         private readonly CacheApiRepository $cache,
+        private readonly RevisionTecnicaRepository $revisiones,
     ) {
     }
 
@@ -116,11 +118,18 @@ final class AnaliticaWebService
             }
         }
 
+        // Funcionamiento técnico: la última revisión del sitio (velocidad, 404, enlaces rotos).
+        $host = $sitio !== null ? self::hostDeSitio((string) $sitio['site_url']) : ($ga4['hosts'][0] ?? null);
+        $dominio = $host !== null && $host !== '' ? RevisionTecnicaService::dominio($host) : null;
+
         return [
             'propiedades' => $propiedades,
             'propiedad' => $propiedad,
             'sitios' => $sitios,
             'sitio' => $sitio,
+            'dominio' => $dominio,
+            'revision' => $dominio !== null ? $this->revisiones->resultado($dominio) : null,
+            'revision_en_curso' => $dominio !== null && $this->revisiones->enCurso($dominio) !== null,
             'ga4' => $ga4,
             'error_ga4' => $errorGa4,
             'search_console' => $searchConsole,
@@ -137,6 +146,66 @@ final class AnaliticaWebService
         if ($sitioId !== null) {
             $this->cache->olvidarPrefijo('sc:' . $sitioId);
         }
+    }
+
+    /**
+     * Sitio a revisar en "Funcionamiento técnico": el de la propiedad o sitio
+     * elegidos, con su página de inicio y las 4 páginas más visitadas del mes
+     * (las que se miden con PageSpeed).
+     *
+     * @return array{dominio:string, url:string, paginas:list<string>}|null
+     */
+    public function objetivoRevision(int $clienteId, ?int $propiedadId, ?int $sitioId): ?array
+    {
+        $propiedades = $this->ga->propiedadesDelCliente($clienteId);
+        $sitios = $this->sc->sitiosDelCliente($clienteId);
+        $propiedad = self::elegir($propiedades, $propiedadId);
+        $sitio = self::elegir($sitios, $sitioId) ?? ($propiedad !== null ? self::sitioParecido($sitios, (string) $propiedad['nombre']) : null);
+
+        $host = $sitio !== null ? self::hostDeSitio((string) $sitio['site_url']) : null;
+        $rutas = [];
+        if ($propiedad !== null) {
+            $body = ['dateRanges' => [['startDate' => date('Y-m-d', strtotime('-30 days')), 'endDate' => date('Y-m-d', strtotime('-1 day'))]],
+                'dimensions' => [['name' => 'hostName'], ['name' => 'pagePath']], 'metrics' => [['name' => 'screenPageViews']],
+                'orderBys' => [['metric' => ['metricName' => 'screenPageViews'], 'desc' => true]], 'limit' => 50];
+            try {
+                $filas = $this->cache->recordar('ga4:' . (int) $propiedad['id'], $body, self::CACHE_CERRADO, fn (): array => $this->tokens->clienteDeConexion(
+                    $propiedad['conexion_id'] !== null ? (int) $propiedad['conexion_id'] : null, 'La propiedad de Analytics ' . $propiedad['nombre']
+                )->gaConsulta((string) $propiedad['property_id'], $body));
+            } catch (GoogleApiException) {
+                $filas = [];
+            }
+            $porHost = [];
+            foreach ($filas as $f) {
+                if (preg_match('/^(localhost|[\d.]+)$|translate\.goog$/', $f['hostName'])) {
+                    continue;
+                }
+                $porHost[$f['hostName']] = ($porHost[$f['hostName']] ?? 0) + (int) $f['screenPageViews'];
+            }
+            arsort($porHost);
+            $host ??= array_key_first($porHost);
+            foreach ($filas as $f) {
+                if (RevisionTecnicaService::dominio($f['hostName']) === RevisionTecnicaService::dominio((string) $host) && $f['pagePath'] !== '/' && $f['pagePath'] !== '' && $f['pagePath'][0] === '/' && count($rutas) < 4) {
+                    $rutas[] = $f['pagePath'];
+                }
+            }
+        }
+        if ($host === null || $host === '') {
+            return null;
+        }
+        $inicio = 'https://' . $host . '/';
+
+        return [
+            'dominio' => RevisionTecnicaService::dominio($host),
+            'url' => $inicio,
+            'paginas' => array_values(array_unique(array_merge([$inicio], array_map(static fn ($r) => 'https://' . $host . $r, $rutas)))),
+        ];
+    }
+
+    /** Host de un sitio de Search Console ("sc-domain:x.com" o "https://www.x.com/"). */
+    private static function hostDeSitio(string $siteUrl): string
+    {
+        return strtolower((string) parse_url(str_replace('sc-domain:', 'https://', $siteUrl), PHP_URL_HOST));
     }
 
     // --- Google Analytics 4 --------------------------------------------------
@@ -200,6 +269,11 @@ final class AnaliticaWebService
                 'orderBys' => $orden('eventCount'), 'limit' => 100],
             'clics' => ['dateRanges' => $actual, 'dimensions' => $d(['linkUrl', 'pagePath', 'sessionDefaultChannelGroup']), 'metrics' => $m(['eventCount']),
                 'dimensionFilter' => $filtroEvento('click'), 'orderBys' => $orden('eventCount'), 'limit' => 1000],
+            // Páginas de error que vieron los usuarios (título de 404) y desde dónde llegaron.
+            'errores' => ['dateRanges' => $actual, 'dimensions' => $d(['pagePath', 'pageTitle', 'pageReferrer']), 'metrics' => $m(['screenPageViews']),
+                'dimensionFilter' => ['filter' => ['fieldName' => 'pageTitle', 'stringFilter' => [
+                    'matchType' => 'FULL_REGEXP', 'value' => '.*(404|not found|no encontrad|no se encontr|no existe|page missing).*', 'caseSensitive' => false,
+                ]]], 'orderBys' => $orden('screenPageViews'), 'limit' => 300],
         ];
         $this->precargarGa4($fuente, $pid, $q, $ttl, $conectar);
 
@@ -264,6 +338,7 @@ final class AnaliticaWebService
             'busquedas' => $busquedas,
             'contactos' => $contactos,
             'enlaces_pocos_clics' => $this->enlacesPocosClics($clics),
+            'errores' => self::paginasDeError($ga($q['errores']), $hosts),
             'hosts' => $hosts,
         ];
     }
@@ -510,6 +585,39 @@ final class AnaliticaWebService
         return array_map(static fn ($n) => $n + [
             'alerta' => $n['sessions'] >= 30 && $tasaGeneral > 0 && $n['engagementRate'] < $tasaGeneral * 0.7,
         ], $navegadores);
+    }
+
+    /**
+     * Páginas de error (404) que vieron los usuarios, con la página desde la
+     * que más llegaron (un enlace roto del propio sitio o de otro).
+     *
+     * @param list<array<string, string>> $filas
+     * @param list<string> $hosts
+     * @return list<array{pagina:string, titulo:string, vistas:int, desde:string}>
+     */
+    private static function paginasDeError(array $filas, array $hosts): array
+    {
+        $paginas = [];
+        $desde = [];
+        foreach ($filas as $f) {
+            $p = $f['pagePath'];
+            $paginas[$p] ??= ['pagina' => $p, 'titulo' => $f['pageTitle'], 'vistas' => 0, 'desde' => ''];
+            $paginas[$p]['vistas'] += (int) $f['screenPageViews'];
+            $ref = trim($f['pageReferrer']);
+            if ($ref !== '' && $ref !== '(not set)') {
+                $host = (string) parse_url($ref, PHP_URL_HOST);
+                $ref = in_array($host, $hosts, true) ? ((string) parse_url($ref, PHP_URL_PATH) ?: '/') : $ref;
+                $desde[$p][$ref] = ($desde[$p][$ref] ?? 0) + (int) $f['screenPageViews'];
+            }
+        }
+        foreach ($paginas as $p => $x) {
+            if (!empty($desde[$p])) {
+                arsort($desde[$p]);
+                $paginas[$p]['desde'] = (string) array_key_first($desde[$p]);
+            }
+        }
+
+        return array_slice(self::ordenar(array_values($paginas), 'vistas'), 0, 20);
     }
 
     public static function tipoContacto(string $texto): ?string

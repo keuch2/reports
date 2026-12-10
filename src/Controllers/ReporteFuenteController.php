@@ -16,7 +16,10 @@ use MisterCo\Reports\Services\AnaliticaWebService;
 use MisterCo\Reports\Services\AuditService;
 use MisterCo\Reports\Services\GoogleReporteService;
 use MisterCo\Reports\Services\RedesReporteService;
+use MisterCo\Reports\Repositories\RevisionTecnicaRepository;
 use MisterCo\Reports\Services\ReportePdfService;
+use MisterCo\Reports\Services\RevisionTecnicaException;
+use MisterCo\Reports\Services\RevisionTecnicaService;
 use MisterCo\Reports\Services\TiktokReporteService;
 
 /**
@@ -334,6 +337,78 @@ final class ReporteFuenteController
         ]));
 
         return Response::redirect($ctx['vista']['base'] . ($query !== '' ? '?' . $query : ''));
+    }
+
+    // --- Funcionamiento técnico: revisión del sitio por tramos (JSON) ---------
+
+    /** Crea la revisión del sitio elegido; el navegador después pide cada tramo. */
+    public function revisionIniciar(Request $request): Response
+    {
+        $ctx = $this->contexto($request, 'analytics');
+        if ($ctx instanceof Response) {
+            return Response::json(['error' => 'Sin acceso al informe web de este cliente.'], 403);
+        }
+        /** @var Usuario $usuario */
+        $usuario = $request->attributes['usuario'];
+        $propiedad = (int) $request->input('propiedad', 0);
+        $sitio = (int) $request->input('sitio', 0);
+        try {
+            $r = $this->container->get(RevisionTecnicaService::class)->iniciar(
+                $ctx['cliente_id'], $usuario->id, $usuario->esAdmin(), $propiedad > 0 ? $propiedad : null, $sitio > 0 ? $sitio : null
+            );
+        } catch (RevisionTecnicaException $e) {
+            return Response::json(['error' => $e->getMessage()], 422);
+        }
+        $this->container->get(AuditService::class)->registrar('revision_tecnica.iniciada', $usuario, $request->ip, $request->userAgent,
+            'revision_tecnica', (string) $r['revision_id'], ['cliente_id' => $ctx['cliente_id'], 'sitio' => $r['sitio']]);
+
+        return Response::json($r);
+    }
+
+    /** Mide la velocidad (PageSpeed, celular) de una de las páginas clave. */
+    public function revisionVelocidad(Request $request): Response
+    {
+        return $this->tramoRevision($request, fn (RevisionTecnicaService $s, array $rev) => $s->medirVelocidad($rev, (int) $request->input('indice', 0)));
+    }
+
+    /** Comprueba un lote de páginas y enlaces del sitio. */
+    public function revisionEnlaces(Request $request): Response
+    {
+        return $this->tramoRevision($request, fn (RevisionTecnicaService $s, array $rev) => $s->revisarLote($rev));
+    }
+
+    public function revisionFinalizar(Request $request): Response
+    {
+        return $this->tramoRevision($request, function (RevisionTecnicaService $s, array $rev): array {
+            $s->finalizar($rev);
+
+            return ['ok' => true];
+        });
+    }
+
+    /**
+     * Un tramo de una revisión en curso del propio cliente.
+     *
+     * @param callable(RevisionTecnicaService, array<string, mixed>): array<string, mixed> $tramo
+     */
+    private function tramoRevision(Request $request, callable $tramo): Response
+    {
+        $ctx = $this->contexto($request, 'analytics');
+        if ($ctx instanceof Response) {
+            return Response::json(['error' => 'Sin acceso al informe web de este cliente.'], 403);
+        }
+        $revision = $this->container->get(RevisionTecnicaRepository::class)->buscar((int) ($request->attributes['rid'] ?? 0));
+        if ($revision === null || (int) $revision['cliente_id'] !== $ctx['cliente_id']) {
+            return Response::json(['error' => 'Revisión no encontrada.'], 404);
+        }
+        if ($revision['estado'] !== 'en_curso') {
+            return Response::json(['error' => 'La revisión ya terminó.'], 409);
+        }
+        try {
+            return Response::json($tramo($this->container->get(RevisionTecnicaService::class), $revision));
+        } catch (RevisionTecnicaException $e) {
+            return Response::json(['error' => $e->getMessage()], 422);
+        }
     }
 
     /**

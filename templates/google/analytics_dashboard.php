@@ -20,6 +20,9 @@
  * @var string|null $error_ga4
  * @var array<string,mixed>|null $search_console
  * @var string|null $error_search_console
+ * @var string|null $dominio
+ * @var array<string,mixed>|null $revision
+ * @var bool $revision_en_curso
  */
 
 use MisterCo\Reports\Domain\Tendencia;
@@ -45,6 +48,7 @@ $secciones = array_filter([
     'navegacion' => $ga4 !== null ? 'Navegación' : null,
     'contactos' => $ga4 !== null ? 'Contactos' : null,
     'posicionamiento' => $search_console !== null ? 'Posicionamiento en Google' : null,
+    'tecnico' => $ga4 !== null || $dominio !== null ? 'Funcionamiento técnico' : null,
 ]);
 $tabla = static function (array $cabeceras, array $filas) use ($view): string {
     $html = '<div class="tabla-scroll"><table class="table table--datos"><thead><tr>';
@@ -256,18 +260,11 @@ $pagina = static fn (string $ruta, string $titulo = ''): string =>($titulo !== '
                     array_map(static fn ($b) => [$view->e($b['termino']), $fmtNum($b['veces'])], $ga4['busquedas'])) ?>
             </section>
             <section class="card card--tabla">
-                <div class="card__cabecera"><div><h2>Navegadores y dispositivos</h2><p class="muted">⚠ = interacción muy por debajo del promedio: posible problema de visualización</p></div></div>
-                <?= $tabla([['Navegador', false], ['Sesiones', true], ['Interacción', true], ['Rebote', true]],
-                    array_map(static fn ($n) => [($n['alerta'] ? '<span class="delta delta--mal">⚠</span> ' : '') . $view->e($n['navegador']) . '<br><small class="muted">' . $view->e((string) $n['dispositivo']) . '</small>', $fmtNum($n['sessions']), $fmtTasa($n['engagementRate']), $fmtTasa($n['bounceRate'])], array_slice($ga4['navegadores'], 0, 12))) ?>
+                <div class="card__cabecera"><div><h2>Enlaces con pocos clics</h2><p class="muted">Enlaces a otros sitios con menos clics (GA4 mide solo los enlaces salientes)</p></div></div>
+                <?= $ga4['enlaces_pocos_clics'] === [] ? '<p class="muted">Sin clics en enlaces salientes medidos.</p>' : $tabla([['Enlace', false], ['Clics', true]],
+                    array_map(static fn ($e) => ['<small>' . $view->e($recortar($e['enlace'], 90)) . '</small>', $fmtNum($e['clics'])], $ga4['enlaces_pocos_clics'])) ?>
             </section>
         </div>
-
-        <?php if ($ga4['enlaces_pocos_clics'] !== []): ?>
-            <section class="card card--tabla">
-                <div class="card__cabecera"><div><h2>Enlaces con pocos clics</h2><p class="muted">Enlaces a otros sitios con menos clics (GA4 mide solos los enlaces salientes)</p></div></div>
-                <?= $tabla([['Enlace', false], ['Clics', true]], array_map(static fn ($e) => ['<small>' . $view->e($recortar($e['enlace'], 90)) . '</small>', $fmtNum($e['clics'])], $ga4['enlaces_pocos_clics'])) ?>
-            </section>
-        <?php endif; ?>
 
         <h2 id="contactos" style="margin-top:1.5rem">Contactos y conversiones</h2>
         <section class="indicadores" aria-label="Contactos">
@@ -381,7 +378,179 @@ $pagina = static fn (string $ruta, string $titulo = ''): string =>($titulo !== '
     <?php elseif ($sitio === null && $es_admin): ?>
         <div class="alert alert--warning" style="margin-top:1rem">Para el bloque de posicionamiento, asigná a este cliente su sitio de Search Console desde su ficha (antes, reconectá la cuenta de Google en Admin → Google para habilitar Search Console).</div>
     <?php endif; ?>
+
+    <?php if ($ga4 !== null || $dominio !== null):
+        $rev = $revision;
+        $velocidad = $rev['velocidad'] ?? [];
+        $puntajes = array_values(array_filter(array_column($velocidad, 'puntaje'), static fn ($p) => $p !== null));
+        $puntajeMedio = $puntajes !== [] ? (int) round(array_sum($puntajes) / count($puntajes)) : null;
+        $inicio = array_values(array_filter($velocidad, static fn ($v) => $rutaDe($v['url']) === '/'))[0] ?? ($velocidad[0] ?? null);
+    ?>
+        <h2 id="tecnico" style="margin-top:1.5rem">Funcionamiento técnico</h2>
+        <div class="card" style="display:flex;flex-wrap:wrap;gap:1rem;align-items:center;justify-content:space-between">
+            <div>
+                <?php if ($rev !== null): ?>
+                    <strong>Última revisión de <?= $view->e((string) $dominio) ?>:</strong> <?= $view->e(date('d/m/Y H:i', strtotime($rev['finalizada_en']))) ?>
+                    <p class="muted" style="margin:0.25rem 0 0">Se recorrieron <?= $fmtNum($rev['paginas_revisadas']) ?> páginas del sitio y <?= $fmtNum($rev['externos_revisados']) ?> enlaces a otros sitios, y se midió la velocidad en celulares de <?= count($velocidad) ?> páginas clave con Google PageSpeed.</p>
+                <?php elseif ($dominio !== null): ?>
+                    <strong>Todavía no se revisó <?= $view->e($dominio) ?>.</strong>
+                    <p class="muted" style="margin:0.25rem 0 0">La revisión mide la velocidad en celulares de la página de inicio y las más visitadas, y recorre el sitio buscando páginas que no existen (404) y enlaces rotos. Tarda de 2 a 5 minutos.</p>
+                <?php else: ?>
+                    <p class="muted" style="margin:0">No se pudo identificar la dirección del sitio para revisarlo.</p>
+                <?php endif; ?>
+                <?php if ($revision_en_curso): ?><p class="muted" style="margin:0.25rem 0 0">Hay una revisión en curso: recargá la página en unos minutos.</p><?php endif; ?>
+            </div>
+            <?php if ($dominio !== null): ?>
+                <form data-revision action="<?= $view->url($base . '/revision') ?>">
+                    <?= $view->csrfField() ?>
+                    <?php foreach ($extra as $k => $v): ?><input type="hidden" name="<?= $view->e((string) $k) ?>" value="<?= $view->e((string) $v) ?>"><?php endforeach; ?>
+                    <button type="submit" class="btn btn--secondary"<?= $revision_en_curso ? ' disabled' : '' ?>><?= $view->icono('importar', 16) ?> <?= $rev !== null ? 'Volver a revisar' : 'Revisar el sitio ahora' ?></button>
+                </form>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($rev !== null): ?>
+            <section class="indicadores" aria-label="Funcionamiento técnico">
+                <div class="indicador"><span class="indicador__label">Velocidad en celulares</span>
+                    <span class="indicador__valor"><?= $puntajeMedio !== null ? $puntajeMedio . '/100' : '—' ?></span>
+                    <?php if ($puntajeMedio !== null): [$clase, $texto] = $nivelPuntaje($puntajeMedio); ?><span class="delta <?= $clase ?>"><?= $view->e($texto) ?> · promedio de <?= count($puntajes) ?> páginas</span><?php endif; ?></div>
+                <div class="indicador"><span class="indicador__label">Carga de la página de inicio (celular)</span>
+                    <span class="indicador__valor"><?= $view->e($fmtSeg($inicio['lcp_ms'] ?? null)) ?></span>
+                    <span class="muted" style="font-size:0.8rem">hasta ver el contenido principal (ideal: menos de 2,5 s)</span></div>
+                <div class="indicador"><span class="indicador__label">Páginas que no existen (404) o con error</span>
+                    <span class="indicador__valor"><?= $fmtNum($rev['rotos_internos']) ?></span>
+                    <span class="delta <?= $rev['rotos_internos'] > 0 ? 'delta--mal' : 'delta--bien' ?>"><?= $rev['rotos_internos'] > 0 ? 'enlazadas desde el propio sitio' : 'ninguna' ?></span></div>
+                <div class="indicador"><span class="indicador__label">Enlaces rotos a otros sitios</span>
+                    <span class="indicador__valor"><?= $fmtNum($rev['rotos_externos']) ?></span>
+                    <span class="delta <?= $rev['rotos_externos'] > 0 ? 'delta--mal' : 'delta--bien' ?>"><?= $rev['rotos_externos'] > 0 ? 'de ' . $fmtNum($rev['externos_revisados']) . ' revisados' : 'ninguno' ?></span></div>
+                <div class="indicador"><span class="indicador__label">Respuesta media del servidor</span>
+                    <span class="indicador__valor"><?= $view->e($fmtSeg($rev['tiempo_medio_ms'])) ?></span>
+                    <span class="muted" style="font-size:0.8rem"><?= $fmtNum(count($rev['lentas'])) ?> páginas tardan más de 1,5 s</span></div>
+            </section>
+
+            <?php if ($velocidad !== []): ?>
+                <section class="card card--tabla">
+                    <div class="card__cabecera"><div><h2>Velocidad de carga en celulares</h2>
+                        <p class="muted">Google PageSpeed, simulando un celular con conexión 4G. Puntaje 90+ rápida, 50–89 mejorable, menos de 50 lenta. "Usuarios reales": experiencia medida por Chrome en los últimos 28 días.</p></div></div>
+                    <?= $tabla([['Página', false], ['Puntaje', true], ['Contenido principal', true], ['Bloqueo', true], ['Estabilidad visual', true], ['Peso', true], ['Usuarios reales', false]],
+                        array_map(static function ($v) use ($view, $nivelPuntaje, $fmtSeg, $fmtCls, $fmtNum, $categoriaCampo, $rutaDe, $recortar) {
+                            [$clase, $texto] = $nivelPuntaje($v['puntaje']);
+                            $campo = $v['campo'];
+
+                            return [
+                                '<small>' . $view->e($recortar($rutaDe($v['url']), 70)) . '</small>',
+                                '<span class="delta ' . $clase . '">' . ($v['puntaje'] ?? '—') . ' · ' . $view->e($texto) . '</span>',
+                                $view->e($fmtSeg($v['lcp_ms'])), $view->e($fmtSeg($v['tbt_ms'])), $view->e($fmtCls($v['cls'])),
+                                $v['peso_kb'] !== null ? $fmtNum($v['peso_kb']) . ' KB' : '—',
+                                $campo === null ? '<small class="muted">Sin tráfico suficiente</small>'
+                                    : $view->e($categoriaCampo($campo['categoria'])) . '<br><small class="muted">' . $view->e('carga ' . $fmtSeg($campo['lcp_ms']) . ($campo['inp_ms'] !== null ? ' · respuesta ' . $fmtNum($campo['inp_ms']) . ' ms' : '') . ($campo['de_todo_el_sitio'] ? ' (todo el sitio)' : '')) . '</small>',
+                            ];
+                        }, $velocidad)) ?>
+                    <?php if ($rev['velocidad_errores'] !== []): ?>
+                        <p class="muted" style="margin-top:0.5rem">No se pudo medir: <?= $view->e(implode(' · ', array_map(static fn ($v) => $rutaDe($v['url']) . ' (' . $v['error'] . ')', $rev['velocidad_errores']))) ?></p>
+                    <?php endif; ?>
+                    <?php $mejoras = $mejorasSitio($velocidad); if ($mejoras !== []): ?>
+                        <h3 style="margin-top:1rem">Qué mejorar para que cargue más rápido</h3>
+                        <?= $tabla([['Recomendación de Google', false], ['Páginas', true], ['Ahorro estimado', true]],
+                            array_map(static fn ($m) => [$view->e($m['titulo']), $fmtNum($m['paginas']), $m['ahorro_ms'] > 0 ? $view->e($fmtSeg($m['ahorro_ms'])) : '—'], $mejoras)) ?>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
+
+            <section class="card card--tabla">
+                <div class="card__cabecera"><div><h2>Páginas que no existen y enlaces rotos</h2><p class="muted">Enlaces del sitio que llevan a una página inexistente (404), con error o que no responde, y en qué página están</p></div></div>
+                <?= $rev['rotos'] === [] ? '<p class="muted">No se encontraron enlaces rotos.</p>' : $tabla([['Enlace roto', false], ['Problema', false], ['Dónde está', false], ['Veces', true]],
+                    array_map(static fn ($r) => [
+                        '<small>' . $view->e($recortar($r['tipo'] === 'pagina' ? $rutaDe($r['url']) : $r['url'], 70)) . '</small>' . ($r['texto_enlace'] ? '<br><small class="muted">"' . $view->e($recortar($r['texto_enlace'], 50)) . '"</small>' : '') . ($r['tipo'] === 'externo' ? ' <span class="badge">otro sitio</span>' : ''),
+                        '<span class="delta delta--mal">' . $view->e($estadoHttp($r)) . '</span>',
+                        '<small>' . ($r['encontrada_en'] ? $view->e($recortar($rutaDe($r['encontrada_en']), 50)) : 'Página clave') . '</small>',
+                        $fmtNum($r['apariciones']),
+                    ], $rev['rotos'])) ?>
+                <p class="muted" style="margin-top:0.5rem">Los enlaces a redes sociales no se revisan: bloquean las revisiones automáticas.</p>
+                <?php if ($rev['no_verificables'] > 0): ?><p class="muted" style="margin-top:0.5rem"><?= $fmtNum($rev['no_verificables']) ?> enlaces a sitios que bloquean revisiones automáticas no se pudieron verificar.</p><?php endif; ?>
+            </section>
+
+            <?php if ($rev['lentas'] !== []): ?>
+                <section class="card card--tabla">
+                    <div class="card__cabecera"><div><h2>Páginas lentas</h2><p class="muted">Páginas del sitio cuyo servidor tardó más de 1,5 s en entregarlas</p></div></div>
+                    <?= $tabla([['Página', false], ['Tiempo de respuesta', true]], array_map(static fn ($l) => ['<small>' . $view->e($recortar($rutaDe($l['url']), 80)) . '</small>', $view->e($fmtSeg($l['tiempo_ms']))], $rev['lentas'])) ?>
+                </section>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <?php if ($ga4 !== null): ?>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem">
+                <section class="card card--tabla">
+                    <div class="card__cabecera"><div><h2>Páginas de error que vieron los usuarios</h2><p class="muted">Visitas a páginas "no encontrada" en el período (Analytics) y desde dónde llegaron</p></div></div>
+                    <?= $ga4['errores'] === [] ? '<p class="muted">Ningún usuario llegó a una página de error en el período (o el sitio no la identifica en el título).</p>' : $tabla([['Dirección pedida', false], ['Visitas', true], ['Llegaron desde', false]],
+                        array_map(static fn ($e) => ['<small>' . $view->e($recortar($e['pagina'], 60)) . '</small>', $fmtNum($e['vistas']), '<small class="muted">' . $view->e($e['desde'] !== '' ? $recortar($e['desde'], 50) : 'Acceso directo o desconocido') . '</small>'], $ga4['errores'])) ?>
+                </section>
+                <section class="card card--tabla">
+                    <div class="card__cabecera"><div><h2>Navegadores y dispositivos</h2><p class="muted">⚠ = interacción muy por debajo del promedio: posible problema de visualización</p></div></div>
+                    <?= $tabla([['Navegador', false], ['Sesiones', true], ['Interacción', true], ['Rebote', true]],
+                        array_map(static fn ($n) => [($n['alerta'] ? '<span class="delta delta--mal">⚠</span> ' : '') . $view->e($n['navegador']) . '<br><small class="muted">' . $view->e((string) $n['dispositivo']) . '</small>', $fmtNum($n['sessions']), $fmtTasa($n['engagementRate']), $fmtTasa($n['bounceRate'])], array_slice($ga4['navegadores'], 0, 12))) ?>
+                </section>
+            </div>
+        <?php endif; ?>
+    <?php endif; ?>
 </section>
+
+<?= $view->renderPartial('partials/progreso_importacion') ?>
+<script>
+(function () {
+    // Revisión técnica por tramos: iniciar → velocidad de cada página clave →
+    // lotes de enlaces hasta que no queden → finalizar. Ver ReporteFuenteController.
+    const form = document.querySelector('form[data-revision]');
+    if (!form) return;
+    const P = window.ProgresoImportacion;
+    const base = form.getAttribute('action');
+    const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+    async function post(url, datos) {
+        const cuerpo = new URLSearchParams({ _csrf: form.elements._csrf.value, ...datos });
+        let resp;
+        try {
+            resp = await fetch(url, { method: 'POST', body: cuerpo, headers: { 'Accept': 'application/json' } });
+        } catch (e) {
+            throw new Error('Se perdió la conexión con el servidor.');
+        }
+        const json = await resp.json().catch(() => null);
+        if (!resp.ok || json === null || json.error) {
+            throw new Error(json && json.error ? json.error : `El servidor respondió ${resp.status}.`);
+        }
+        return json;
+    }
+
+    form.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const datos = Object.fromEntries(new FormData(form));
+        delete datos._csrf;
+        P.mostrar({ titulo: 'Revisando el sitio', detalle: 'Preparando la revisión…', alCerrar: () => location.reload(),
+            aviso: 'No cierres ni recargues esta pestaña mientras se revisa el sitio.', tituloError: 'La revisión no se completó' });
+        try {
+            const inicio = await post(base, datos);
+            const rev = `${base}/${inicio.revision_id}`;
+            const pasosVelocidad = inicio.velocidad;
+            let medidas = 0;
+            for (let i = 0; i < pasosVelocidad; i++) {
+                P.avance(i, pasosVelocidad + 10, `Midiendo la velocidad en celulares (${i + 1} de ${pasosVelocidad})… cada página tarda unos 20 segundos.`);
+                // Una medición que falla (PageSpeed lento o sin cupo) no corta la revisión.
+                try { const v = await post(`${rev}/velocidad`, { indice: i }); if (v.estado === 'ok') medidas++; } catch (e) { /* sigue */ }
+            }
+            let a = { pendientes: 1, revisadas: 0, paginas: 0, externos: 0 };
+            for (let vuelta = 0; a.pendientes > 0 && vuelta < 60; vuelta++) {
+                a = await post(`${rev}/enlaces`, {});
+                const hechos = pasosVelocidad + Math.round(10 * a.revisadas / Math.max(1, a.revisadas + a.pendientes));
+                P.avance(hechos, pasosVelocidad + 10, `Recorriendo el sitio: ${a.revisadas} de ${a.revisadas + a.pendientes} páginas y enlaces revisados…`);
+            }
+            await post(`${rev}/finalizar`, {});
+            P.terminar('Revisión completada', `<p>Se midió la velocidad de <strong>${medidas}</strong> de ${pasosVelocidad} páginas y se revisaron <strong>${a.revisadas}</strong> páginas y enlaces de ${esc(inicio.sitio)}.</p>`);
+        } catch (e) {
+            P.error(e.message);
+        }
+    });
+})();
+</script>
 
 <?php if ($ga4 !== null && count($ga4['mensual']) > 1): ?>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>

@@ -29,7 +29,8 @@
 (function () {
     const el = document.querySelector('[data-progreso]');
     const $ = sel => el.querySelector(sel);
-    let inicio = 0, reloj = null, alCerrar = null;
+    let inicio = 0, reloj = null, alCerrar = null, tituloError = '';
+    const avisoOriginal = $('[data-progreso-aviso]').textContent;
 
     const tiempo = () => {
         const s = Math.floor((Date.now() - inicio) / 1000);
@@ -46,10 +47,12 @@
     };
 
     window.ProgresoImportacion = {
-        /** opciones: { titulo, detalle, indeterminado (bool), alCerrar (fn) } */
+        /** opciones: { titulo, detalle, indeterminado (bool), alCerrar (fn), aviso, tituloError } */
         mostrar(op) {
             inicio = Date.now();
             alCerrar = op.alCerrar || null;
+            tituloError = op.tituloError || 'La importación no se completó';
+            $('[data-progreso-aviso]').textContent = op.aviso || avisoOriginal;
             el.dataset.estado = 'trabajando';
             el.classList.toggle('progreso--indeterminado', !!op.indeterminado);
             $('[data-progreso-titulo]').textContent = op.titulo || 'Importando…';
@@ -79,7 +82,7 @@
             const p = document.createElement('p');
             p.className = 'alert alert--error';
             p.textContent = mensaje;
-            fin('error', 'La importación no se completó', p.outerHTML);
+            fin('error', tituloError, p.outerHTML);
         },
     };
 

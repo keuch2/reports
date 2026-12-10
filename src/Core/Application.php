@@ -22,6 +22,8 @@ use MisterCo\Reports\Repositories\RedesSocialesRepository;
 use MisterCo\Reports\Repositories\ReporteCombinadoRepository;
 use MisterCo\Reports\Repositories\SearchConsoleRepository;
 use MisterCo\Reports\Repositories\CacheApiRepository;
+use MisterCo\Reports\Repositories\RevisionTecnicaRepository;
+use MisterCo\Reports\Services\RevisionTecnicaService;
 use MisterCo\Reports\Repositories\TiktokAdsRepository;
 use MisterCo\Reports\Repositories\UsuarioRepository;
 use MisterCo\Reports\Services\AnaliticaWebService;
@@ -159,6 +161,7 @@ final class Application
         $container->bind(ReporteCombinadoRepository::class, fn (Container $c) => new ReporteCombinadoRepository($c->get(Database::class)));
         $container->bind(SearchConsoleRepository::class, fn (Container $c) => new SearchConsoleRepository($c->get(Database::class)));
         $container->bind(CacheApiRepository::class, fn (Container $c) => new CacheApiRepository($c->get(Database::class)));
+        $container->bind(RevisionTecnicaRepository::class, fn (Container $c) => new RevisionTecnicaRepository($c->get(Database::class)));
         $container->bind(ImportacionTiktokRepository::class, fn (Container $c) => new ImportacionTiktokRepository($c->get(Database::class)));
 
         // Servicios de dominio
@@ -217,6 +220,12 @@ final class Application
             $c->get(GoogleAnalyticsRepository::class),
             $c->get(SearchConsoleRepository::class),
             $c->get(CacheApiRepository::class),
+            $c->get(RevisionTecnicaRepository::class),
+        ));
+        $container->bind(RevisionTecnicaService::class, fn (Container $c) => new RevisionTecnicaService(
+            $c->get(RevisionTecnicaRepository::class),
+            $c->get(AnaliticaWebService::class),
+            (string) ($_ENV['GOOGLE_PAGESPEED_KEY'] ?? ''),
         ));
         $container->bind(DashboardPreferenciasService::class, fn (Container $c) => new DashboardPreferenciasService($c->get(Database::class)));
         $container->bind(AnalisisCampaniaService::class, fn () => new AnalisisCampaniaService());

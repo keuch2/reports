@@ -13,6 +13,8 @@
  * @var string|null $error_ga4
  * @var array<string,mixed>|null $search_console
  * @var string|null $error_search_console
+ * @var string|null $dominio
+ * @var array<string,mixed>|null $revision
  * @var string|null $comentarios
  * @var string $generado_en
  */
@@ -141,9 +143,6 @@ $ta = $ga4['totales']['anterior'] ?? [];
 <?= $ga4['busquedas'] === [] ? '<p class="muted">No se registraron búsquedas internas.</p>'
     : $tabla([['Término', false], ['Veces', true]], array_map(static fn ($b) => [$view->e($b['termino']), $fmtNum($b['veces'])], $ga4['busquedas'])) ?>
 
-<p><strong>Navegadores y dispositivos</strong> <span class="muted">(⚠ interacción muy baja: posible problema de visualización)</span></p>
-<?= $tabla([['Navegador', false], ['Dispositivo', false], ['Sesiones', true], ['Interacción', true]],
-    array_map(static fn ($n) => [($n['alerta'] ? '⚠ ' : '') . $view->e($n['navegador']), $view->e((string) $n['dispositivo']), $fmtNum($n['sessions']), $fmtTasa($n['engagementRate'])], array_slice($ga4['navegadores'], 0, 10))) ?>
 
 <h2>Contactos y conversiones</h2>
 <?= $kpis(array_merge(
@@ -203,6 +202,57 @@ $ta = $ga4['totales']['anterior'] ?? [];
 <p><strong>Oportunidades de posicionamiento</strong> <span class="muted">(búsquedas genéricas en posiciones 8 a 30)</span></p>
 <?= $tabla([['Búsqueda', false], ['Impresiones', true], ['Posición', true], ['Clics', true]],
     array_map(static fn ($q) => [$view->e($q['consulta']), $fmtNum($q['impresiones']), $fmtDec($q['posicion']), $fmtNum($q['clics'])], $sc['bajo_posicionamiento'])) ?>
+<?php endif; ?>
+
+<?php if ($revision !== null || $ga4 !== null):
+    $rev = $revision;
+    $velocidad = $rev['velocidad'] ?? [];
+?>
+<h2>Funcionamiento técnico</h2>
+<?php if ($rev !== null):
+    $puntajes = array_values(array_filter(array_column($velocidad, 'puntaje'), static fn ($p) => $p !== null));
+    $puntajeMedio = $puntajes !== [] ? (int) round(array_sum($puntajes) / count($puntajes)) : null;
+?>
+<p class="muted">Revisión del <?= $view->e(date('d/m/Y', strtotime($rev['finalizada_en']))) ?> de <?= $view->e((string) $dominio) ?>: <?= $fmtNum($rev['paginas_revisadas']) ?> páginas del sitio y <?= $fmtNum($rev['externos_revisados']) ?> enlaces a otros sitios; velocidad medida con Google PageSpeed simulando un celular.</p>
+<?= $kpis([
+    ['Velocidad en celulares', $puntajeMedio !== null ? $puntajeMedio . '/100 · ' . $nivelPuntaje($puntajeMedio)[1] : '—', null],
+    ['Páginas 404 o con error', $fmtNum($rev['rotos_internos']), null],
+    ['Enlaces rotos a otros sitios', $fmtNum($rev['rotos_externos']), null],
+    ['Respuesta media del servidor', $fmtSeg($rev['tiempo_medio_ms']), null],
+]) ?>
+
+<?php if ($velocidad !== []): ?>
+<p><strong>Velocidad de carga en celulares</strong> <span class="muted">(90+ rápida, 50–89 mejorable, menos de 50 lenta)</span></p>
+<?= $tabla([['Página', false], ['Puntaje', true], ['Contenido principal', true], ['Bloqueo', true], ['Estabilidad', true], ['Usuarios reales', false]],
+    array_map(static fn ($v) => [$view->e($recortar($rutaDe($v['url']), 60)), ($v['puntaje'] ?? '—') . ' · ' . $nivelPuntaje($v['puntaje'])[1],
+        $fmtSeg($v['lcp_ms']), $fmtSeg($v['tbt_ms']), $fmtCls($v['cls']), $v['campo'] !== null ? $categoriaCampo($v['campo']['categoria']) : '—'], $velocidad)) ?>
+<?php $mejoras = $mejorasSitio($velocidad); if ($mejoras !== []): ?>
+<p><strong>Qué mejorar para que cargue más rápido</strong></p>
+<?= $tabla([['Recomendación de Google', false], ['Páginas', true], ['Ahorro estimado', true]],
+    array_map(static fn ($m) => [$view->e($m['titulo']), $fmtNum($m['paginas']), $m['ahorro_ms'] > 0 ? $fmtSeg($m['ahorro_ms']) : '—'], $mejoras)) ?>
+<?php endif; ?>
+<?php endif; ?>
+
+<p><strong>Páginas que no existen y enlaces rotos</strong></p>
+<?= $rev['rotos'] === [] ? '<p class="muted">No se encontraron enlaces rotos.</p>' : $tabla([['Enlace roto', false], ['Problema', false], ['Dónde está', false]],
+    array_map(static fn ($r) => [$view->e($recortar($r['tipo'] === 'pagina' ? $rutaDe($r['url']) : $r['url'], 60)), $view->e($estadoHttp($r)),
+        $r['encontrada_en'] ? $view->e($recortar($rutaDe($r['encontrada_en']), 45)) : 'Página clave'], array_slice($rev['rotos'], 0, 40))) ?>
+
+<?php if ($rev['lentas'] !== []): ?>
+<p><strong>Páginas lentas</strong> <span class="muted">(el servidor tardó más de 1,5 s)</span></p>
+<?= $tabla([['Página', false], ['Tiempo de respuesta', true]], array_map(static fn ($l) => [$view->e($recortar($rutaDe($l['url']), 70)), $fmtSeg($l['tiempo_ms'])], $rev['lentas'])) ?>
+<?php endif; ?>
+<?php endif; ?>
+
+<?php if ($ga4 !== null): ?>
+<p><strong>Páginas de error que vieron los usuarios</strong> <span class="muted">(Analytics, en el período)</span></p>
+<?= $ga4['errores'] === [] ? '<p class="muted">Ningún usuario llegó a una página de error en el período.</p>' : $tabla([['Dirección pedida', false], ['Visitas', true], ['Llegaron desde', false]],
+    array_map(static fn ($e) => [$view->e($recortar($e['pagina'], 55)), $fmtNum($e['vistas']), $view->e($e['desde'] !== '' ? $recortar($e['desde'], 45) : 'Directo o desconocido')], $ga4['errores'])) ?>
+
+<p><strong>Navegadores y dispositivos</strong> <span class="muted">(⚠ interacción muy baja: posible problema de visualización)</span></p>
+<?= $tabla([['Navegador', false], ['Dispositivo', false], ['Sesiones', true], ['Interacción', true]],
+    array_map(static fn ($n) => [($n['alerta'] ? '⚠ ' : '') . $view->e($n['navegador']), $view->e((string) $n['dispositivo']), $fmtNum($n['sessions']), $fmtTasa($n['engagementRate'])], array_slice($ga4['navegadores'], 0, 10))) ?>
+<?php endif; ?>
 <?php endif; ?>
 
 <?php if ($comentarios !== null && trim($comentarios) !== ''): ?>
