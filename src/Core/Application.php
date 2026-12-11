@@ -108,6 +108,7 @@ final class Application
             $c->get(Encryptor::class),
         ));
         $container->bind(MetaTokenService::class, fn (Container $c) => new MetaTokenService(
+            $c->get(ConexionRepository::class),
             $c->get(ConfiguracionRepository::class),
             (string) ($_ENV['META_API_VERSION'] ?? 'v20.0'),
         ));
@@ -140,6 +141,7 @@ final class Application
             (string) $appConfig['url'],
         ));
         $container->bind(TiktokTokenService::class, fn (Container $c) => new TiktokTokenService(
+            $c->get(ConexionRepository::class),
             $c->get(ConfiguracionRepository::class),
             $c->get(TiktokOAuthService::class),
         ));

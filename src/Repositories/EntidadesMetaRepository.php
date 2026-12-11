@@ -271,7 +271,7 @@ final class EntidadesMetaRepository
     public function anunciosSinImagenLocal(): array
     {
         return $this->db->select(
-            "SELECT a.id, a.meta_ad_id, a.creative_id, a.image_url, a.thumbnail_url, cp.meta_account_id
+            "SELECT a.id, a.meta_ad_id, a.creative_id, a.image_url, a.thumbnail_url, cp.meta_account_id, cp.conexion_id
                FROM anuncios a
                JOIN conjuntos_anuncios cs ON cs.id = a.conjunto_anuncios_id
                JOIN campanias c ON c.id = cs.campania_id

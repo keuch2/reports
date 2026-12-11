@@ -142,7 +142,7 @@ final class ImportacionService
      */
     public function recuperarImagenesAnuncios(): array
     {
-        $cliente = $this->tokenService->cliente();
+        $clientes = [];
         $recuperadas = 0;
         $fallidas = 0;
         foreach ($this->entidadesRepo->anunciosSinImagenLocal() as $a) {
@@ -150,8 +150,9 @@ final class ImportacionService
             $archivo = $this->imagenes->guardar($a['image_url'] !== null ? (string) $a['image_url'] : null, $clave)
                 ?? $this->imagenes->guardar($a['thumbnail_url'] !== null ? (string) $a['thumbnail_url'] : null, $clave);
 
-            if ($archivo === null && !empty($a['creative_id'])) {
+            if ($archivo === null && !empty($a['creative_id']) && $a['conexion_id'] !== null) {
                 try {
+                    $cliente = $clientes[(int) $a['conexion_id']] ??= $this->tokenService->clienteDeConexion((int) $a['conexion_id']);
                     $creative = $cliente->get((string) $a['creative_id'], [
                         'fields' => self::CREATIVE_FIELDS,
                         'thumbnail_width' => self::THUMBNAIL_LADO,
@@ -216,13 +217,15 @@ final class ImportacionService
         }
 
         $metaAccountId = (string) $cuenta['meta_account_id'];
+        $cliente = $this->tokenService->clienteDeConexion(
+            $cuenta['conexion_id'] !== null ? (int) $cuenta['conexion_id'] : null, 'La cuenta ' . $cuenta['nombre']
+        );
         $importacionId = $this->importacionRepo->crear($cuentaId, $usuarioId, $rangoInicio, $rangoFin);
 
         // Normalizamos el filtro a Set<string> para lookups rápidos.
         $filtroActivo = $metaCampaignIdsFiltro !== [];
         $filtroSet = array_flip(array_map('strval', $metaCampaignIdsFiltro));
 
-        $cliente = $this->tokenService->cliente();
         $llamadas = 0;
         $campanias = 0;
         $adsets = 0;
@@ -554,7 +557,9 @@ final class ImportacionService
             throw new RuntimeException("Cuenta publicitaria {$cuentaId} no existe.");
         }
         $metaAccountId = (string) $cuenta['meta_account_id'];
-        $cliente = $this->tokenService->cliente();
+        $cliente = $this->tokenService->clienteDeConexion(
+            $cuenta['conexion_id'] !== null ? (int) $cuenta['conexion_id'] : null, 'La cuenta ' . $cuenta['nombre']
+        );
 
         $query = [
             'fields' => ['id', 'name', 'objective', 'status'],

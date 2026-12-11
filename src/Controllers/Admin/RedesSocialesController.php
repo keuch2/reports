@@ -53,7 +53,12 @@ final class RedesSocialesController
             $this->container->get(AuditService::class)->registrar(
                 'redes.sincronizadas', $request->attributes['usuario'], $request->ip, $request->userAgent, 'meta_token', null, $r
             );
-            $session->flash('success', "Se sincronizaron {$r['paginas']} páginas de Facebook y {$r['instagram']} cuentas de Instagram.");
+            $mensaje = "Se sincronizaron {$r['paginas']} páginas de Facebook y {$r['instagram']} cuentas de Instagram.";
+            if ($r['avisos'] !== []) {
+                $session->flash('error', $mensaje . ' Con problemas: ' . implode(' · ', $r['avisos']));
+            } else {
+                $session->flash('success', $mensaje);
+            }
         } catch (MetaApiException $e) {
             $session->flash('error', $this->mensajeError($e));
         }

@@ -8,7 +8,7 @@ use MisterCo\Reports\Core\Database;
 use MisterCo\Reports\Core\Encryptor;
 
 /**
- * Cuentas conectadas a cada plataforma (Google; después Meta y TikTok): una
+ * Cuentas conectadas a cada plataforma (Google, Meta y TikTok): una
  * fila por cuenta, con su credencial cifrada (Core\Encryptor). Reemplaza al
  * token único por plataforma que vivía en `configuracion`.
  */
@@ -24,7 +24,7 @@ final class ConexionRepository
     public function listar(string $plataforma): array
     {
         return $this->db->select(
-            'SELECT id, plataforma, cuenta_externa, nombre, alcances, creado_en, ultima_sincronizacion_en
+            'SELECT id, plataforma, cuenta_externa, nombre, alcances, expira_en, creado_en, ultima_sincronizacion_en
                FROM conexiones WHERE plataforma = :p ORDER BY nombre',
             ['p' => $plataforma]
         );
@@ -34,7 +34,7 @@ final class ConexionRepository
     public function buscar(string $plataforma, int $id): ?array
     {
         return $this->db->selectOne(
-            'SELECT id, plataforma, cuenta_externa, nombre, alcances, creado_en, ultima_sincronizacion_en
+            'SELECT id, plataforma, cuenta_externa, nombre, alcances, expira_en, creado_en, ultima_sincronizacion_en
                FROM conexiones WHERE plataforma = :p AND id = :id',
             ['p' => $plataforma, 'id' => $id]
         );
@@ -44,14 +44,24 @@ final class ConexionRepository
      * Guarda la conexión de una cuenta: si ya estaba conectada (misma cuenta
      * externa), le actualiza la credencial. Devuelve su id.
      */
-    public function guardar(string $plataforma, string $cuentaExterna, string $nombre, string $credencial, ?int $usuarioId, ?string $alcances = null): int
-    {
+    public function guardar(
+        string $plataforma,
+        string $cuentaExterna,
+        string $nombre,
+        string $credencial,
+        ?int $usuarioId,
+        ?string $alcances = null,
+        ?\DateTimeImmutable $expiraEn = null,
+    ): int {
         $this->db->execute(
-            'INSERT INTO conexiones (plataforma, cuenta_externa, nombre, credencial_cifrada, alcances, creado_por_usuario_id)
-                  VALUES (:p, :c, :n, :cr, :a, :u)
+            'INSERT INTO conexiones (plataforma, cuenta_externa, nombre, credencial_cifrada, alcances, expira_en, creado_por_usuario_id)
+                  VALUES (:p, :c, :n, :cr, :a, :x, :u)
                   ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), credencial_cifrada = VALUES(credencial_cifrada),
-                                          alcances = VALUES(alcances)',
-            ['p' => $plataforma, 'c' => $cuentaExterna, 'n' => $nombre, 'cr' => $this->encryptor->encrypt($credencial), 'a' => $alcances, 'u' => $usuarioId]
+                                          alcances = VALUES(alcances), expira_en = VALUES(expira_en)',
+            [
+                'p' => $plataforma, 'c' => $cuentaExterna, 'n' => $nombre, 'cr' => $this->encryptor->encrypt($credencial),
+                'a' => $alcances, 'x' => $expiraEn?->format('Y-m-d H:i:s'), 'u' => $usuarioId,
+            ]
         );
         $row = $this->db->selectOne(
             'SELECT id FROM conexiones WHERE plataforma = :p AND cuenta_externa = :c',
@@ -74,6 +84,34 @@ final class ConexionRepository
     public function marcarSincronizada(int $id): void
     {
         $this->db->execute('UPDATE conexiones SET ultima_sincronizacion_en = NOW() WHERE id = :id', ['id' => $id]);
+    }
+
+    /**
+     * Asocia a una conexión las cuentas/páginas que no tienen ninguna (las que
+     * existían antes de las conexiones múltiples).
+     */
+    public function adoptarSinConexion(int $conexionId, string $tabla): void
+    {
+        $tablas = ['cuentas_publicitarias', 'meta_paginas', 'tiktok_cuentas', 'ga4_propiedades', 'google_ads_cuentas'];
+        if (!in_array($tabla, $tablas, true)) {
+            throw new \InvalidArgumentException("Tabla {$tabla} sin conexión.");
+        }
+        $this->db->execute("UPDATE {$tabla} SET conexion_id = :id WHERE conexion_id IS NULL", ['id' => $conexionId]);
+    }
+
+    /**
+     * Días que faltan para que venza el acceso de una conexión; null si no vence.
+     * Negativo = vencido.
+     *
+     * @param array<string, mixed> $conexion
+     */
+    public static function diasHastaVencimiento(array $conexion): ?int
+    {
+        if (empty($conexion['expira_en'])) {
+            return null;
+        }
+
+        return (int) floor((strtotime((string) $conexion['expira_en']) - time()) / 86400);
     }
 
     /** Las propiedades y cuentas de esa conexión quedan sin conexión (FK ON DELETE SET NULL). */

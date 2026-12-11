@@ -51,19 +51,48 @@ final class TiktokImportacionService
     }
 
     /**
-     * Descubre las cuentas publicitarias autorizadas y actualiza nombre, moneda y zona horaria.
+     * Descubre las cuentas publicitarias autorizadas en todas las conexiones (o
+     * solo en `$conexionId`) y actualiza nombre, moneda y zona horaria. Cada
+     * cuenta queda asociada a la conexión que la encontró.
      *
-     * @return array{cuentas: int}
-     * @throws TiktokApiException
+     * @return array{conexiones: int, cuentas: int, avisos: list<string>}
+     * @throws TiktokApiException si no hay conexiones o ninguna pudo sincronizar
      */
-    public function sincronizar(): array
+    public function sincronizar(?int $conexionId = null): array
     {
-        $api = $this->tokenService->cliente();
-        $ids = $this->tokenService->anunciantesAutorizados();
-        if ($ids === []) {
-            $oauth = $this->tokenService->oauth();
-            $ids = array_column($api->anunciantes($oauth->appId(), $oauth->appSecret()), 'advertiser_id');
+        $conexiones = $this->tokenService->conexiones();
+        if ($conexionId !== null) {
+            $conexiones = array_values(array_filter($conexiones, static fn ($c) => (int) $c['id'] === $conexionId));
         }
+        if ($conexiones === []) {
+            throw new TiktokApiException('No hay una cuenta de TikTok conectada. Conectala primero.');
+        }
+
+        $cuentas = 0;
+        $avisos = [];
+        $ultimoError = null;
+        foreach ($conexiones as $conexion) {
+            $id = (int) $conexion['id'];
+            try {
+                $cuentas += $this->sincronizarConexion($id);
+                $this->tokenService->marcarSincronizada($id);
+            } catch (TiktokApiException $e) {
+                $ultimoError = $e;
+                $avisos[] = $conexion['nombre'] . ': '
+                    . ($e->esTokenInvalido() ? 'el acceso fue revocado: reconectala.' : $e->getMessage());
+            }
+        }
+        if ($ultimoError !== null && count($avisos) === count($conexiones) && count($conexiones) === 1) {
+            throw $ultimoError;
+        }
+
+        return ['conexiones' => count($conexiones), 'cuentas' => $cuentas, 'avisos' => $avisos];
+    }
+
+    private function sincronizarConexion(int $conexionId): int
+    {
+        $api = $this->tokenService->clienteDeConexion($conexionId, 'Esta conexión');
+        $ids = $this->tokenService->anunciantesAutorizados($conexionId);
 
         $cuentas = 0;
         foreach ($api->infoAnunciantes(array_values(array_filter($ids))) as $a) {
@@ -76,11 +105,12 @@ final class TiktokImportacionService
                 (string) ($a['name'] ?? $id),
                 isset($a['currency']) ? (string) $a['currency'] : null,
                 isset($a['display_timezone']) ? (string) $a['display_timezone'] : (isset($a['timezone']) ? (string) $a['timezone'] : null),
+                $conexionId,
             );
             $cuentas++;
         }
 
-        return ['cuentas' => $cuentas];
+        return $cuentas;
     }
 
     /**
@@ -91,10 +121,10 @@ final class TiktokImportacionService
     public function iniciar(int $cuentaId, string $desde, string $hasta, int $usuarioId): array
     {
         $cuenta = $this->repo->buscarCuenta($cuentaId) ?? throw new RuntimeException("Cuenta de TikTok {$cuentaId} no existe.");
+        $api = $this->clienteDeCuenta($cuenta);
         $importacionId = $this->importaciones->crear($cuentaId, $usuarioId, $desde, $hasta);
 
-        return $this->conRegistroDeFallo($importacionId, function () use ($cuenta, $cuentaId, $importacionId, $desde, $hasta): array {
-            $api = $this->tokenService->cliente();
+        return $this->conRegistroDeFallo($importacionId, function () use ($api, $cuenta, $cuentaId, $importacionId, $desde, $hasta): array {
             $advertiserId = (string) $cuenta['advertiser_id'];
             $avisos = [];
 
@@ -192,7 +222,7 @@ final class TiktokImportacionService
     public function recuperarPortadas(int $cuentaId): array
     {
         $cuenta = $this->repo->buscarCuenta($cuentaId) ?? throw new RuntimeException("Cuenta de TikTok {$cuentaId} no existe.");
-        $api = $this->tokenService->cliente();
+        $api = $this->clienteDeCuenta($cuenta);
         $advertiserId = (string) $cuenta['advertiser_id'];
         $mapa = $this->repo->mapaAnuncios($cuentaId);
         $conImagen = $this->repo->anunciosConImagenLocal($cuentaId);
@@ -258,7 +288,7 @@ final class TiktokImportacionService
 
             $filas = [];
             $sinAnuncio = 0;
-            $reporte = $this->tokenService->cliente()->reporte(
+            $reporte = $this->clienteDeCuenta($cuenta)->reporte(
                 (string) $cuenta['advertiser_id'], 'AUCTION_AD', ['ad_id', 'stat_time_day'], array_keys(self::METRICAS), $desde, $hasta
             );
             foreach ($reporte as $r) {
@@ -387,6 +417,17 @@ final class TiktokImportacionService
         }
 
         return $sinPortada;
+    }
+
+    /**
+     * @param array<string, mixed> $cuenta
+     * @throws TiktokApiException
+     */
+    private function clienteDeCuenta(array $cuenta): TiktokApiClient
+    {
+        return $this->tokenService->clienteDeConexion(
+            $cuenta['conexion_id'] !== null ? (int) $cuenta['conexion_id'] : null, 'La cuenta ' . $cuenta['nombre']
+        );
     }
 
     /** Estado efectivo: `secondary_status` es más preciso (incluye eliminados y rechazados). */

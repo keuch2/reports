@@ -104,7 +104,7 @@ final class RedesSocialesService
 
             if ($archivo === null && !empty($pub['page_id'])) {
                 try {
-                    $api = $clientes[$pub['page_id']] ??= $this->clienteDePagina((string) $pub['page_id']);
+                    $api = $clientes[$pub['page_id']] ??= $this->clienteDePagina($pub);
                     $datos = $plataforma === 'facebook'
                         ? $this->get($api, $externoId, ['fields' => ['full_picture']])
                         : $this->get($api, $externoId, ['fields' => ['media_url', 'thumbnail_url']]);
@@ -143,13 +143,49 @@ final class RedesSocialesService
     }
 
     /**
-     * Sincroniza las páginas de Facebook y sus cuentas de Instagram vinculadas.
+     * Sincroniza las páginas de Facebook y sus cuentas de Instagram vinculadas
+     * de todas las conexiones con Meta, o solo de `$conexionId`. Cada página
+     * queda asociada a la conexión que la encontró.
      *
-     * @return array{paginas:int, instagram:int}
+     * @return array{paginas:int, instagram:int, avisos:list<string>}
+     * @throws MetaApiException si no hay conexiones o ninguna pudo sincronizar
      */
-    public function sincronizar(): array
+    public function sincronizar(?int $conexionId = null): array
     {
-        $api = $this->tokenService->cliente(self::API_VERSION);
+        $conexiones = $this->tokenService->conexiones();
+        if ($conexionId !== null) {
+            $conexiones = array_values(array_filter($conexiones, static fn ($c) => (int) $c['id'] === $conexionId));
+        }
+        if ($conexiones === []) {
+            throw new MetaApiException('No hay ninguna conexión con Meta. Conectá un usuario de Facebook primero.');
+        }
+
+        $paginas = 0;
+        $instagram = 0;
+        $avisos = [];
+        $ultimoError = null;
+        foreach ($conexiones as $conexion) {
+            try {
+                [$p, $i] = $this->sincronizarConexion((int) $conexion['id']);
+                $paginas += $p;
+                $instagram += $i;
+            } catch (MetaApiException $e) {
+                $ultimoError = $e;
+                $avisos[] = $conexion['nombre'] . ': '
+                    . ($e->esTokenInvalido() ? 'el acceso venció o fue revocado: reconectalo.' : $e->getMessage());
+            }
+        }
+        if ($ultimoError !== null && count($avisos) === count($conexiones)) {
+            throw count($conexiones) === 1 ? $ultimoError : new MetaApiException(implode(' · ', $avisos));
+        }
+
+        return ['paginas' => $paginas, 'instagram' => $instagram, 'avisos' => $avisos];
+    }
+
+    /** @return array{0:int, 1:int} [páginas, cuentas de Instagram] */
+    private function sincronizarConexion(int $conexionId): array
+    {
+        $api = $this->tokenService->clienteDeConexion($conexionId, 'Esta conexión', self::API_VERSION);
         $paginas = 0;
         $instagram = 0;
         foreach ($api->paginar('me/accounts', [
@@ -165,6 +201,7 @@ final class RedesSocialesService
                 isset($p['category']) ? (string) $p['category'] : null,
                 isset($p['picture']['data']['url']) ? (string) $p['picture']['data']['url'] : null,
                 isset($p['followers_count']) ? (int) $p['followers_count'] : null,
+                $conexionId,
             );
             $paginas++;
 
@@ -182,7 +219,7 @@ final class RedesSocialesService
             }
         }
 
-        return ['paginas' => $paginas, 'instagram' => $instagram];
+        return [$paginas, $instagram];
     }
 
     /**
@@ -287,7 +324,7 @@ final class RedesSocialesService
     private function metricasFacebook(array $pagina, string $desde, string $hasta, array &$avisos): int
     {
         $pageId = (string) $pagina['page_id'];
-        $api = $this->clienteDePagina($pageId);
+        $api = $this->clienteDePagina($pagina);
 
         $porFecha = [];
         foreach ($this->tramos($desde, $hasta, self::DIAS_POR_CONSULTA_FACEBOOK) as [$inicio, $fin]) {
@@ -338,7 +375,7 @@ final class RedesSocialesService
     private function metricasInstagram(array $cuenta, string $desde, string $hasta, array &$avisos): int
     {
         $igId = (string) $cuenta['ig_user_id'];
-        $api = $this->clienteDePagina((string) $cuenta['page_id']);
+        $api = $this->clienteDePagina($cuenta);
         // Las métricas que Meta ya rechazó en tramos anteriores no se vuelven a pedir.
         $metricas = array_diff_key(self::METRICAS_INSTAGRAM, $avisos);
         $dias = 0;
@@ -395,7 +432,7 @@ final class RedesSocialesService
     private function publicacionesFacebook(array $pagina, string $desde, string $hasta, array &$avisos): int
     {
         $pageId = (string) $pagina['page_id'];
-        $api = $this->clienteDePagina($pageId);
+        $api = $this->clienteDePagina($pagina);
         $publicaciones = 0;
         try {
             foreach ($api->paginar("{$pageId}/published_posts", [
@@ -445,7 +482,7 @@ final class RedesSocialesService
     private function publicacionesInstagram(array $cuenta, string $desde, string $hasta): int
     {
         $igId = (string) $cuenta['ig_user_id'];
-        $api = $this->clienteDePagina((string) $cuenta['page_id']);
+        $api = $this->clienteDePagina($cuenta);
         $publicaciones = 0;
         foreach ($api->paginar("{$igId}/media", [
             'fields' => ['id', 'caption', 'media_type', 'media_product_type', 'media_url', 'thumbnail_url', 'permalink', 'timestamp', 'like_count', 'comments_count'],
@@ -585,10 +622,18 @@ final class RedesSocialesService
         }
     }
 
-    /** Cliente de la API con el token de la página (lo exige Page Insights). */
-    private function clienteDePagina(string $pageId): MetaApiClient
+    /**
+     * Cliente de la API con el token de la página (lo exige Page Insights),
+     * pedido con la conexión que sincronizó la página.
+     *
+     * @param array<string, mixed> $entidad Con page_id y conexion_id (de la página).
+     */
+    private function clienteDePagina(array $entidad): MetaApiClient
     {
-        $datos = $this->get($this->tokenService->cliente(self::API_VERSION), $pageId, ['fields' => ['access_token']]);
+        $conexion = $this->tokenService->clienteDeConexion(
+            $entidad['conexion_id'] !== null ? (int) $entidad['conexion_id'] : null, 'Esta página', self::API_VERSION
+        );
+        $datos = $this->get($conexion, (string) $entidad['page_id'], ['fields' => ['access_token']]);
         if (!isset($datos['access_token'])) {
             throw new MetaApiException('Meta no devolvió el token de la página. Reconectá Meta con los permisos de páginas e Instagram.');
         }

@@ -16,9 +16,11 @@ final class CuentaPublicitariaRepository
     public function listarTodas(): array
     {
         return $this->db->select(
-            'SELECT id, meta_account_id, nombre, business_manager_id, estado, moneda, zona_horaria,
-                    accesible_con_token, ultima_sincronizacion_en
-               FROM cuentas_publicitarias ORDER BY nombre'
+            'SELECT cp.id, cp.meta_account_id, cp.nombre, cp.business_manager_id, cp.estado, cp.moneda, cp.zona_horaria,
+                    cp.accesible_con_token, cp.ultima_sincronizacion_en, cp.conexion_id, cx.nombre AS conexion_nombre
+               FROM cuentas_publicitarias cp
+          LEFT JOIN conexiones cx ON cx.id = cp.conexion_id
+           ORDER BY cp.nombre'
         );
     }
 
@@ -27,7 +29,7 @@ final class CuentaPublicitariaRepository
     {
         return $this->db->selectOne(
             'SELECT id, meta_account_id, nombre, business_manager_id, estado, moneda, zona_horaria,
-                    accesible_con_token, ultima_sincronizacion_en
+                    accesible_con_token, ultima_sincronizacion_en, conexion_id
                FROM cuentas_publicitarias WHERE id = :id',
             ['id' => $id]
         );
@@ -49,16 +51,18 @@ final class CuentaPublicitariaRepository
         ?string $estado,
         ?string $moneda,
         ?string $zonaHoraria,
+        ?int $conexionId = null,
     ): int {
         $this->db->execute(
-            'INSERT INTO cuentas_publicitarias (meta_account_id, nombre, business_manager_id, estado, moneda, zona_horaria, accesible_con_token)
-                  VALUES (:mid, :n, :bm, :e, :m, :tz, 1)
+            'INSERT INTO cuentas_publicitarias (meta_account_id, nombre, business_manager_id, estado, moneda, zona_horaria, accesible_con_token, conexion_id)
+                  VALUES (:mid, :n, :bm, :e, :m, :tz, 1, :cx)
                   ON DUPLICATE KEY UPDATE nombre = VALUES(nombre),
                                           business_manager_id = VALUES(business_manager_id),
                                           estado = VALUES(estado),
                                           moneda = VALUES(moneda),
                                           zona_horaria = VALUES(zona_horaria),
-                                          accesible_con_token = 1',
+                                          accesible_con_token = 1,
+                                          conexion_id = COALESCE(VALUES(conexion_id), conexion_id)',
             [
                 'mid' => $metaAccountId,
                 'n' => $nombre,
@@ -66,6 +70,7 @@ final class CuentaPublicitariaRepository
                 'e' => $estado,
                 'm' => $moneda,
                 'tz' => $zonaHoraria,
+                'cx' => $conexionId,
             ]
         );
 

@@ -39,13 +39,19 @@ final class TiktokConexionController
         $session = $this->container->get(Session::class);
         $oauth = $this->container->get(TiktokOAuthService::class);
 
+        $conexiones = $this->container->get(TiktokTokenService::class)->conexiones();
+        $cuentas = $this->container->get(TiktokAdsRepository::class)->listarCuentas();
+        foreach ($conexiones as $i => $c) {
+            $conexiones[$i]['cuentas'] = count(array_filter($cuentas, static fn ($f) => (int) $f['conexion_id'] === (int) $c['id']));
+        }
+
         return Response::html($this->container->get(View::class)->render('admin/tiktok_conexion', [
             'usuario' => $request->attributes['usuario'],
             'titulo' => 'TikTok Ads',
-            'tiene_token' => $this->container->get(TiktokTokenService::class)->tieneToken(),
+            'conexiones' => $conexiones,
             'oauth_disponible' => $oauth->configurado(),
             'oauth_redirect_uri' => $oauth->redirectUri(),
-            'cuentas' => $this->container->get(TiktokAdsRepository::class)->listarCuentas(),
+            'cuentas' => $cuentas,
             'error' => $session->getFlash('error'),
             'success' => $session->getFlash('success'),
         ]));
@@ -113,26 +119,30 @@ final class TiktokConexionController
             return Response::redirect('/admin/tiktok');
         }
 
-        $tokenService->guardarToken($r['access_token'], $r['advertiser_ids'], $usuario->id);
+        $conexionId = $tokenService->guardarConexion($r['access_token'], $r['advertiser_ids'], $usuario->id);
+        $conexion = $tokenService->conexion($conexionId);
         $this->container->get(AuditService::class)->registrar(
-            'tiktok.oauth_conectado', $usuario, $request->ip, $request->userAgent, 'tiktok_token', null,
-            ['anunciantes' => count($r['advertiser_ids'])]
+            'tiktok.oauth_conectado', $usuario, $request->ip, $request->userAgent, 'tiktok_conexion', (string) $conexionId,
+            ['usuario_tiktok' => $conexion['nombre'] ?? null, 'anunciantes' => count($r['advertiser_ids'])]
         );
 
+        $quien = $conexion !== null ? " ({$conexion['nombre']})" : '';
         try {
-            $session->flash('success', 'TikTok conectado. ' . $this->sincronizarYResumir());
+            $session->flash('success', "TikTok conectado{$quien}. " . $this->sincronizarYResumir($conexionId));
         } catch (TiktokApiException $e) {
-            $session->flash('error', 'TikTok conectado, pero falló la sincronización de cuentas: ' . $this->mensajeError($e));
+            $session->flash('error', "TikTok conectado{$quien}, pero falló la sincronización de cuentas: " . $this->mensajeError($e));
         }
 
         return Response::redirect('/admin/tiktok');
     }
 
+    /** Sincroniza todas las conexiones con TikTok, o solo `conexion_id`. */
     public function sincronizar(Request $request): Response
     {
         $session = $this->container->get(Session::class);
+        $conexionId = (int) $request->input('conexion_id', 0);
         try {
-            $session->flash('success', $this->sincronizarYResumir());
+            $session->flash('success', $this->sincronizarYResumir($conexionId > 0 ? $conexionId : null));
         } catch (TiktokApiException $e) {
             $session->flash('error', $this->mensajeError($e));
         }
@@ -142,11 +152,21 @@ final class TiktokConexionController
 
     public function desconectar(Request $request): Response
     {
-        $this->container->get(TiktokTokenService::class)->borrarToken();
+        $session = $this->container->get(Session::class);
+        $tokenService = $this->container->get(TiktokTokenService::class);
+        $conexion = $tokenService->conexion((int) $request->input('conexion_id', 0));
+        if ($conexion === null) {
+            $session->flash('error', 'Esa conexión ya no existe.');
+
+            return Response::redirect('/admin/tiktok');
+        }
+
+        $tokenService->borrarConexion((int) $conexion['id']);
         $this->container->get(AuditService::class)->registrar(
-            'tiktok.token_desconectado', $request->attributes['usuario'], $request->ip, $request->userAgent, 'tiktok_token'
+            'tiktok.token_desconectado', $request->attributes['usuario'], $request->ip, $request->userAgent, 'tiktok_conexion', (string) $conexion['id'],
+            ['usuario_tiktok' => $conexion['nombre']]
         );
-        $this->container->get(Session::class)->flash('success', 'Conexión con TikTok eliminada.');
+        $session->flash('success', "Se desconectó {$conexion['nombre']}. Sus datos importados se conservan.");
 
         return Response::redirect('/admin/tiktok');
     }
@@ -219,11 +239,13 @@ final class TiktokConexionController
         }
     }
 
-    private function sincronizarYResumir(): string
+    private function sincronizarYResumir(?int $conexionId = null): string
     {
-        $r = $this->container->get(TiktokImportacionService::class)->sincronizar();
+        $r = $this->container->get(TiktokImportacionService::class)->sincronizar($conexionId);
+        $de = $r['conexiones'] > 1 ? " de {$r['conexiones']} conexiones" : '';
+        $avisos = $r['avisos'] !== [] ? ' Con problemas: ' . implode(' · ', $r['avisos']) : '';
 
-        return "Se sincronizaron {$r['cuentas']} cuentas de TikTok Ads.";
+        return "Se sincronizaron {$r['cuentas']} cuentas de TikTok Ads{$de}.{$avisos}";
     }
 
     private function mensajeError(TiktokApiException $e): string

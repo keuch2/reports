@@ -35,6 +35,16 @@ final class TiktokApiClient
     }
 
     /**
+     * Usuario de TikTok for Business dueño del token (core_user_id, display_name, email).
+     *
+     * @return array<string, mixed>
+     */
+    public function usuario(): array
+    {
+        return $this->get('user/info/', []);
+    }
+
+    /**
      * Anunciantes autorizados para la app.
      *
      * @return list<array{advertiser_id: string, advertiser_name: string}>

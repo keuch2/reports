@@ -32,8 +32,11 @@ final class TiktokAdsRepository
     public function listarCuentas(): array
     {
         return $this->db->select(
-            'SELECT id, advertiser_id, nombre, moneda, zona_horaria, ultima_sincronizacion_en
-               FROM tiktok_cuentas ORDER BY nombre'
+            'SELECT t.id, t.advertiser_id, t.nombre, t.moneda, t.zona_horaria, t.ultima_sincronizacion_en,
+                    t.conexion_id, cx.nombre AS conexion_nombre
+               FROM tiktok_cuentas t
+          LEFT JOIN conexiones cx ON cx.id = t.conexion_id
+           ORDER BY t.nombre'
         );
     }
 
@@ -41,18 +44,19 @@ final class TiktokAdsRepository
     public function buscarCuenta(int $id): ?array
     {
         return $this->db->selectOne(
-            'SELECT id, advertiser_id, nombre, moneda, zona_horaria FROM tiktok_cuentas WHERE id = :id',
+            'SELECT id, advertiser_id, nombre, moneda, zona_horaria, conexion_id FROM tiktok_cuentas WHERE id = :id',
             ['id' => $id]
         );
     }
 
-    public function upsertCuenta(string $advertiserId, string $nombre, ?string $moneda, ?string $zonaHoraria): void
+    public function upsertCuenta(string $advertiserId, string $nombre, ?string $moneda, ?string $zonaHoraria, ?int $conexionId = null): void
     {
         $this->db->execute(
-            'INSERT INTO tiktok_cuentas (advertiser_id, nombre, moneda, zona_horaria)
-                  VALUES (:a, :n, :m, :tz)
-                  ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), moneda = VALUES(moneda), zona_horaria = VALUES(zona_horaria)',
-            ['a' => $advertiserId, 'n' => $nombre, 'm' => $moneda, 'tz' => $zonaHoraria]
+            'INSERT INTO tiktok_cuentas (advertiser_id, nombre, moneda, zona_horaria, conexion_id)
+                  VALUES (:a, :n, :m, :tz, :cx)
+                  ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), moneda = VALUES(moneda), zona_horaria = VALUES(zona_horaria),
+                                          conexion_id = COALESCE(VALUES(conexion_id), conexion_id)',
+            ['a' => $advertiserId, 'n' => $nombre, 'm' => $moneda, 'tz' => $zonaHoraria, 'cx' => $conexionId]
         );
     }
 

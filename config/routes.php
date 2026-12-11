@@ -71,6 +71,7 @@ return function (Router $router): void {
     $router->get('/admin/meta/oauth/callback', [MetaConexionController::class, 'oauthCallback'], $admin);
     $router->post('/admin/meta/conectar', [MetaConexionController::class, 'conectar'], $adminCsrf);
     $router->post('/admin/meta/desconectar', [MetaConexionController::class, 'desconectar'], $adminCsrf);
+    $router->post('/admin/meta/sincronizar', [MetaConexionController::class, 'sincronizar'], $adminCsrf);
     $router->post('/admin/meta/redes/sincronizar', [RedesSocialesController::class, 'sincronizar'], $adminCsrf);
 
     // Google Ads + Google Analytics: conexión OAuth, sincronización e importación.

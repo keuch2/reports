@@ -10,6 +10,7 @@ use MisterCo\Reports\Core\Response;
 use MisterCo\Reports\Core\Session;
 use MisterCo\Reports\Core\View;
 use MisterCo\Reports\Domain\Usuario;
+use MisterCo\Reports\Repositories\ConexionRepository;
 use MisterCo\Reports\Repositories\CuentaPublicitariaRepository;
 use MisterCo\Reports\Repositories\RedesSocialesRepository;
 use MisterCo\Reports\Services\AuditService;
@@ -32,18 +33,25 @@ final class MetaConexionController
         $session = $this->container->get(Session::class);
         $tokenService = $this->container->get(MetaTokenService::class);
         $oauth = $this->container->get(MetaOAuthService::class);
-        $cuentasRepo = $this->container->get(CuentaPublicitariaRepository::class);
+
+        $conexiones = $tokenService->conexiones();
+        $cuentas = $this->container->get(CuentaPublicitariaRepository::class)->listarTodas();
+        $paginas = $this->container->get(RedesSocialesRepository::class)->listarPaginas();
+        $contar = static fn (array $filas, int $id): int => count(array_filter($filas, static fn ($f) => (int) $f['conexion_id'] === $id));
+        foreach ($conexiones as $i => $c) {
+            $conexiones[$i]['cuentas'] = $contar($cuentas, (int) $c['id']);
+            $conexiones[$i]['paginas'] = $contar($paginas, (int) $c['id']);
+            $conexiones[$i]['dias_vencimiento'] = ConexionRepository::diasHastaVencimiento($c);
+        }
 
         return Response::html($view->render('admin/meta_conexion', [
             'usuario' => $request->attributes['usuario'],
-            'titulo' => 'Conectar cuenta Meta',
-            'tiene_token' => $tokenService->tieneToken(),
+            'titulo' => 'Conexiones de Meta',
+            'conexiones' => $conexiones,
             'oauth_disponible' => $oauth->configurado(),
             'oauth_redirect_uri' => $oauth->redirectUri(),
-            'vence_en' => $tokenService->venceEn(),
-            'dias_vencimiento' => $tokenService->diasHastaVencimiento(),
-            'cuentas' => $cuentasRepo->listarTodas(),
-            'paginas' => $this->container->get(RedesSocialesRepository::class)->listarPaginas(),
+            'cuentas' => $cuentas,
+            'paginas' => $paginas,
             'error' => $session->getFlash('error'),
             'success' => $session->getFlash('success'),
         ]));
@@ -105,27 +113,30 @@ final class MetaConexionController
 
         try {
             ['token' => $token, 'expira_en' => $expiraEn] = $oauth->intercambiarCodigo($code);
-            $cliente = $tokenService->clienteCon($token);
-            $cuentasMeta = $cliente->validarTokenYListarCuentas();
+            $cuentasMeta = $tokenService->clienteCon($token)->validarTokenYListarCuentas();
+            $conexionId = $tokenService->guardarConexion($token, $usuario->id, $expiraEn);
         } catch (MetaApiException $e) {
             $session->flash('error', 'No se pudo completar la conexión: ' . $e->getMessage());
 
             return Response::redirect('/admin/meta');
         }
 
-        $tokenService->guardarTokenConVencimiento($token, $usuario->id, $expiraEn);
+        $conexion = $tokenService->conexion($conexionId);
         $this->container->get(AuditService::class)->registrar(
-            'meta.oauth_conectado', $usuario, $request->ip, $request->userAgent, 'meta_token', null,
+            'meta.oauth_conectado', $usuario, $request->ip, $request->userAgent, 'meta_conexion', (string) $conexionId,
             [
+                'usuario_meta' => $conexion['nombre'] ?? null,
                 'cuentas_descubiertas' => count($cuentasMeta),
                 'vence_en' => $expiraEn?->format('Y-m-d'),
             ]
         );
 
-        $importadas = $this->sincronizarCuentas($cuentasMeta);
+        $importadas = $this->sincronizarCuentas($cuentasMeta, $conexionId);
+        $tokenService->marcarSincronizada($conexionId);
 
         $vence = $expiraEn !== null ? ' El acceso vence el ' . $expiraEn->format('d/m/Y') . '.' : '';
-        $session->flash('success', "Cuenta conectada con Facebook. Se sincronizaron {$importadas} cuentas publicitarias{$this->sincronizarRedes()}.{$vence}");
+        $quien = $conexion !== null ? " ({$conexion['nombre']})" : '';
+        $session->flash('success', "Usuario de Facebook conectado{$quien}. Se sincronizaron {$importadas} cuentas publicitarias{$this->sincronizarRedes($conexionId)}.{$vence}");
 
         return Response::redirect('/admin/meta');
     }
@@ -146,36 +157,97 @@ final class MetaConexionController
         $tokenService = $this->container->get(MetaTokenService::class);
 
         try {
-            $cliente = $tokenService->clienteCon($token);
-            $cuentasMeta = $cliente->validarTokenYListarCuentas();
+            $cuentasMeta = $tokenService->clienteCon($token)->validarTokenYListarCuentas();
+            $conexionId = $tokenService->guardarConexion($token, $usuario->id);
         } catch (MetaApiException $e) {
             $session->flash('error', 'Token inválido o sin permisos: ' . $e->getMessage());
 
             return Response::redirect('/admin/meta');
         }
 
-        $tokenService->guardarToken($token, $usuario->id);
         $this->container->get(AuditService::class)->registrar(
-            'meta.token_conectado', $usuario, $request->ip, $request->userAgent, 'meta_token', null,
+            'meta.token_conectado', $usuario, $request->ip, $request->userAgent, 'meta_conexion', (string) $conexionId,
             ['cuentas_descubiertas' => count($cuentasMeta)]
         );
 
-        $importadas = $this->sincronizarCuentas($cuentasMeta);
+        $importadas = $this->sincronizarCuentas($cuentasMeta, $conexionId);
+        $tokenService->marcarSincronizada($conexionId);
 
-        $session->flash('success', "Token válido. Se sincronizaron {$importadas} cuentas publicitarias{$this->sincronizarRedes()}.");
+        $session->flash('success', "Token válido. Se sincronizaron {$importadas} cuentas publicitarias{$this->sincronizarRedes($conexionId)}.");
+
+        return Response::redirect('/admin/meta');
+    }
+
+    /**
+     * Vuelve a buscar las cuentas publicitarias y páginas de una conexión
+     * (`conexion_id`) o de todas.
+     */
+    public function sincronizar(Request $request): Response
+    {
+        $session = $this->container->get(Session::class);
+        $tokenService = $this->container->get(MetaTokenService::class);
+        $conexionId = (int) $request->input('conexion_id', 0);
+
+        $conexiones = $tokenService->conexiones();
+        if ($conexionId > 0) {
+            $conexiones = array_values(array_filter($conexiones, static fn ($c) => (int) $c['id'] === $conexionId));
+        }
+        if ($conexiones === []) {
+            $session->flash('error', 'No hay ninguna conexión con Meta para sincronizar.');
+
+            return Response::redirect('/admin/meta');
+        }
+
+        $cuentas = 0;
+        $errores = [];
+        foreach ($conexiones as $c) {
+            $id = (int) $c['id'];
+            try {
+                $cuentasMeta = $tokenService->clienteDeConexion($id)->validarTokenYListarCuentas();
+                $cuentas += $this->sincronizarCuentas($cuentasMeta, $id);
+                $tokenService->marcarSincronizada($id);
+            } catch (MetaApiException $e) {
+                $errores[] = $c['nombre'] . ': ' . $this->mensajeError($e);
+            }
+        }
+
+        if (count($errores) === count($conexiones)) {
+            $session->flash('error', 'No se pudo sincronizar: ' . implode(' · ', $errores));
+
+            return Response::redirect('/admin/meta');
+        }
+
+        $redes = $this->sincronizarRedes($conexionId > 0 ? $conexionId : null);
+        $mensaje = "Se sincronizaron {$cuentas} cuentas publicitarias{$redes}.";
+        if ($errores !== []) {
+            $session->flash('error', $mensaje . ' Con problemas: ' . implode(' · ', $errores));
+        } else {
+            $session->flash('success', $mensaje);
+        }
 
         return Response::redirect('/admin/meta');
     }
 
     public function desconectar(Request $request): Response
     {
-        /** @var \MisterCo\Reports\Domain\Usuario $usuario */
+        /** @var Usuario $usuario */
         $usuario = $request->attributes['usuario'];
-        $this->container->get(MetaTokenService::class)->borrarToken();
+        $session = $this->container->get(Session::class);
+        $tokenService = $this->container->get(MetaTokenService::class);
+
+        $conexion = $tokenService->conexion((int) $request->input('conexion_id', 0));
+        if ($conexion === null) {
+            $session->flash('error', 'Esa conexión ya no existe.');
+
+            return Response::redirect('/admin/meta');
+        }
+
+        $tokenService->borrarConexion((int) $conexion['id']);
         $this->container->get(AuditService::class)->registrar(
-            'meta.token_desconectado', $usuario, $request->ip, $request->userAgent, 'meta_token'
+            'meta.token_desconectado', $usuario, $request->ip, $request->userAgent, 'meta_conexion', (string) $conexion['id'],
+            ['usuario_meta' => $conexion['nombre']]
         );
-        $this->container->get(Session::class)->flash('success', 'Token de Meta eliminado.');
+        $session->flash('success', "Se desconectó {$conexion['nombre']}. Sus datos importados se conservan.");
 
         return Response::redirect('/admin/meta');
     }
@@ -184,23 +256,25 @@ final class MetaConexionController
      * Sincroniza también las páginas de Facebook e Instagram. Si el token no
      * tiene esos permisos no se corta la conexión: se avisa en el mensaje.
      */
-    private function sincronizarRedes(): string
+    private function sincronizarRedes(?int $conexionId): string
     {
         try {
-            $r = $this->container->get(RedesSocialesService::class)->sincronizar();
+            $r = $this->container->get(RedesSocialesService::class)->sincronizar($conexionId);
+            $avisos = $r['avisos'] !== [] ? ' (no se pudieron sincronizar las de ' . implode(' · ', $r['avisos']) . ')' : '';
 
-            return ", {$r['paginas']} páginas de Facebook y {$r['instagram']} cuentas de Instagram";
+            return ", {$r['paginas']} páginas de Facebook y {$r['instagram']} cuentas de Instagram{$avisos}";
         } catch (MetaApiException $e) {
             return ' (las páginas de Facebook e Instagram no se pudieron sincronizar: ' . $e->getMessage() . ')';
         }
     }
 
     /**
-     * Upsertea las cuentas publicitarias descubiertas con el token.
+     * Upsertea las cuentas publicitarias descubiertas con una conexión, que
+     * queda como la conexión con la que se importan.
      *
      * @param list<array<string,mixed>> $cuentasMeta
      */
-    private function sincronizarCuentas(array $cuentasMeta): int
+    private function sincronizarCuentas(array $cuentasMeta, int $conexionId): int
     {
         $cuentasRepo = $this->container->get(CuentaPublicitariaRepository::class);
         $importadas = 0;
@@ -212,10 +286,18 @@ final class MetaConexionController
                 estado: isset($c['account_status']) ? (string) $c['account_status'] : null,
                 moneda: isset($c['currency']) ? (string) $c['currency'] : null,
                 zonaHoraria: isset($c['timezone_name']) ? (string) $c['timezone_name'] : null,
+                conexionId: $conexionId,
             );
             $importadas++;
         }
 
         return $importadas;
+    }
+
+    private function mensajeError(MetaApiException $e): string
+    {
+        return $e->esTokenInvalido()
+            ? 'el acceso venció o fue revocado: reconectalo.'
+            : $e->getMessage();
     }
 }

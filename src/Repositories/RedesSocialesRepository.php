@@ -29,15 +29,16 @@ final class RedesSocialesRepository
 
     // --- Páginas y cuentas -------------------------------------------------
 
-    public function upsertPagina(string $pageId, string $nombre, ?string $categoria, ?string $fotoUrl, ?int $seguidores): int
+    public function upsertPagina(string $pageId, string $nombre, ?string $categoria, ?string $fotoUrl, ?int $seguidores, ?int $conexionId = null): int
     {
         $this->db->execute(
-            'INSERT INTO meta_paginas (page_id, nombre, categoria, foto_url, seguidores, ultima_sincronizacion_en)
-                  VALUES (:p, :n, :c, :f, :s, NOW())
+            'INSERT INTO meta_paginas (page_id, nombre, categoria, foto_url, seguidores, conexion_id, ultima_sincronizacion_en)
+                  VALUES (:p, :n, :c, :f, :s, :cx, NOW())
                   ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), categoria = VALUES(categoria),
                                           foto_url = VALUES(foto_url), seguidores = VALUES(seguidores),
+                                          conexion_id = COALESCE(VALUES(conexion_id), conexion_id),
                                           ultima_sincronizacion_en = NOW()',
-            ['p' => $pageId, 'n' => $nombre, 'c' => $categoria, 'f' => $fotoUrl, 's' => $seguidores]
+            ['p' => $pageId, 'n' => $nombre, 'c' => $categoria, 'f' => $fotoUrl, 's' => $seguidores, 'cx' => $conexionId]
         );
 
         return (int) ($this->db->selectOne('SELECT id FROM meta_paginas WHERE page_id = :p', ['p' => $pageId])['id'] ?? 0);
@@ -62,8 +63,10 @@ final class RedesSocialesRepository
     {
         return $this->db->select(
             'SELECT p.id, p.page_id, p.nombre, p.categoria, p.seguidores, p.ultima_sincronizacion_en,
+                    p.conexion_id, cx.nombre AS conexion_nombre,
                     ig.id AS ig_id, ig.username AS ig_username, ig.seguidores AS ig_seguidores
                FROM meta_paginas p
+          LEFT JOIN conexiones cx ON cx.id = p.conexion_id
           LEFT JOIN meta_instagram_cuentas ig ON ig.pagina_id = p.id
            ORDER BY p.nombre'
         );
@@ -84,14 +87,14 @@ final class RedesSocialesRepository
     /** @return array<string,mixed>|null */
     public function buscarPagina(int $id): ?array
     {
-        return $this->db->selectOne('SELECT id, page_id, nombre FROM meta_paginas WHERE id = :id', ['id' => $id]);
+        return $this->db->selectOne('SELECT id, page_id, nombre, conexion_id FROM meta_paginas WHERE id = :id', ['id' => $id]);
     }
 
     /** @return array<string,mixed>|null Cuenta de Instagram con el page_id de su página (para el token). */
     public function buscarInstagram(int $id): ?array
     {
         return $this->db->selectOne(
-            'SELECT ig.id, ig.ig_user_id, ig.username, p.page_id
+            'SELECT ig.id, ig.ig_user_id, ig.username, p.page_id, p.conexion_id
                FROM meta_instagram_cuentas ig
           LEFT JOIN meta_paginas p ON p.id = ig.pagina_id
               WHERE ig.id = :id',
@@ -177,7 +180,8 @@ final class RedesSocialesRepository
     public function publicacionesSinImagenLocal(): array
     {
         return $this->db->select(
-            "SELECT pub.plataforma, pub.externo_id, pub.imagen_url, COALESCE(p.page_id, pig.page_id) AS page_id
+            "SELECT pub.plataforma, pub.externo_id, pub.imagen_url, COALESCE(p.page_id, pig.page_id) AS page_id,
+                    COALESCE(p.conexion_id, pig.conexion_id) AS conexion_id
                FROM meta_publicaciones pub
           LEFT JOIN meta_paginas p ON pub.plataforma = 'facebook' AND p.id = pub.entidad_id
           LEFT JOIN meta_instagram_cuentas ig ON pub.plataforma = 'instagram' AND ig.id = pub.entidad_id

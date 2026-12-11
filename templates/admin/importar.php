@@ -29,7 +29,7 @@
 
     <?php if (!$tiene_token): ?>
         <div class="alert alert--warning">
-            No hay un token Meta configurado. <a href="<?= $view->url('/admin/meta') ?>">Conectalo primero</a>.
+            No hay ninguna conexión con Meta. <a href="<?= $view->url('/admin/meta') ?>">Conectá un usuario de Facebook primero</a>.
         </div>
     <?php elseif ($cuentas === []): ?>
         <div class="alert alert--warning">
