@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MisterCo\Reports\Services;
 
 use MisterCo\Reports\Core\Database;
+use MisterCo\Reports\Domain\ObjetivoCampania;
 use MisterCo\Reports\Domain\PeriodoReporte;
 use RuntimeException;
 
@@ -173,6 +174,7 @@ final class DashboardService
                         WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') THEN 'leads'
                         WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN 'interacciones'
                         WHEN cs.optimization_goal IN ('LANDING_PAGE_VIEWS','LINK_CLICKS') THEN 'visitas'
+                        {$this->sqlTipoMeta()}
                         WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN 'leads'
                         WHEN c.objetivo = 'MESSAGES' THEN 'conversaciones'
                         WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN 'interacciones'
@@ -185,6 +187,7 @@ final class DashboardService
                         WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') THEN ms.leads
                         WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN ms.interacciones
                         WHEN cs.optimization_goal IN ('LANDING_PAGE_VIEWS','LINK_CLICKS') THEN ms.landing_page_views
+                        WHEN {$this->sqlEsResultadoMeta()} THEN ms.resultados
                         WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN ms.leads
                         WHEN c.objetivo = 'MESSAGES' THEN ms.conversaciones
                         WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN ms.interacciones
@@ -234,6 +237,7 @@ final class DashboardService
         }
         [$camsPlaceholders, $camsParams] = $this->placeholders($idsCampanias, 'cam');
         [$exclAnunciosSql, $anunciosParams] = $this->fragmentoAnunciosOcultosGlobal($clienteId);
+        $conversiones = ObjetivoCampania::sqlGoalsResultadoMeta('conversiones');
 
         return $this->db->select(
             "SELECT
@@ -257,6 +261,7 @@ final class DashboardService
                 COALESCE(SUM(CASE
                     WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') THEN ms.leads
                     WHEN cs.optimization_goal IS NULL AND c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN ms.leads
+                    WHEN cs.optimization_goal IN ({$conversiones}) AND c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN ms.leads
                     ELSE 0 END), 0) AS leads,
                 COALESCE(SUM(CASE
                     WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN ms.interacciones
@@ -265,7 +270,8 @@ final class DashboardService
                 COALESCE(SUM(CASE
                     WHEN cs.optimization_goal IN ('LANDING_PAGE_VIEWS','LINK_CLICKS') THEN ms.landing_page_views
                     WHEN cs.optimization_goal IS NULL AND c.objetivo IN ('OUTCOME_TRAFFIC','LINK_CLICKS') THEN ms.landing_page_views
-                    ELSE 0 END), 0) AS visitas
+                    ELSE 0 END), 0) AS visitas,
+                {$this->sqlColumnasResultadoMeta()}
               FROM campanias c
               JOIN cuentas_publicitarias cp ON cp.id = c.cuenta_publicitaria_id
          LEFT JOIN conjuntos_anuncios cs ON cs.campania_id = c.id
@@ -319,6 +325,7 @@ final class DashboardService
         }
         [$camsPlaceholders, $camsParams] = $this->placeholders($idsCampanias, 'cam');
         [$exclAnunciosSql, $anunciosParams] = $this->fragmentoAnunciosOcultosGlobal($clienteId);
+        $conversiones = ObjetivoCampania::sqlGoalsResultadoMeta('conversiones');
 
         // Los resultados se clasifican por tipo igual que en porCampania() /
         // ejecutarResultadosPorTipo(): optimization_goal del adset, o el objetivo de la campaña.
@@ -335,6 +342,7 @@ final class DashboardService
                 COALESCE(SUM(CASE
                     WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') THEN ms.leads
                     WHEN cs.optimization_goal IS NULL AND c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN ms.leads
+                    WHEN cs.optimization_goal IN ({$conversiones}) AND c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN ms.leads
                     ELSE 0 END), 0) AS leads,
                 COALESCE(SUM(CASE
                     WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN ms.interacciones
@@ -343,7 +351,8 @@ final class DashboardService
                 COALESCE(SUM(CASE
                     WHEN cs.optimization_goal IN ('LANDING_PAGE_VIEWS','LINK_CLICKS') THEN ms.landing_page_views
                     WHEN cs.optimization_goal IS NULL AND c.objetivo IN ('OUTCOME_TRAFFIC','LINK_CLICKS') THEN ms.landing_page_views
-                    ELSE 0 END), 0) AS visitas
+                    ELSE 0 END), 0) AS visitas,
+                {$this->sqlColumnasResultadoMeta()}
               FROM metricas_snapshots ms
               JOIN anuncios a ON a.id = ms.entidad_id AND ms.nivel = 'ad'
               JOIN conjuntos_anuncios cs ON cs.id = a.conjunto_anuncios_id
@@ -418,6 +427,7 @@ final class DashboardService
                     WHEN COALESCE((SELECT GROUP_CONCAT(DISTINCT cs2.optimization_goal)
                                    FROM conjuntos_anuncios cs2
                                   WHERE cs2.campania_id = c.id), '') REGEXP 'POST_ENGAGEMENT|PAGE_LIKES|EVENT_RESPONSES' THEN SUM(ms.interacciones)
+                    {$this->sqlResultadoMetaCampania(false)}
                     WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN SUM(ms.leads)
                     WHEN c.objetivo = 'MESSAGES' THEN SUM(ms.conversaciones)
                     WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN SUM(ms.interacciones)
@@ -481,6 +491,7 @@ final class DashboardService
                     WHEN COALESCE((SELECT GROUP_CONCAT(DISTINCT cs2.optimization_goal)
                                    FROM conjuntos_anuncios cs2
                                   WHERE cs2.campania_id = c.id), '') REGEXP 'POST_ENGAGEMENT|PAGE_LIKES|EVENT_RESPONSES' THEN SUM(ms.interacciones)
+                    {$this->sqlResultadoMetaCampania(false)}
                     WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN SUM(ms.leads)
                     WHEN c.objetivo = 'MESSAGES' THEN SUM(ms.conversaciones)
                     WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN SUM(ms.interacciones)
@@ -510,6 +521,7 @@ final class DashboardService
                                   WHERE cs2.campania_id = c.id), '') REGEXP 'POST_ENGAGEMENT|PAGE_LIKES|EVENT_RESPONSES'
                          AND SUM(ms.interacciones) > 0
                         THEN SUM(ms.gasto) / SUM(ms.interacciones)
+                    {$this->sqlResultadoMetaCampania(true)}
                     WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') AND SUM(ms.leads) > 0
                         THEN SUM(ms.gasto) / SUM(ms.leads)
                     WHEN c.objetivo = 'MESSAGES' AND SUM(ms.conversaciones) > 0
@@ -554,7 +566,7 @@ final class DashboardService
             $params = array_merge($params, $exclParams);
         }
 
-        return $this->db->select(
+        return $this->conCostoPorResultado($this->db->select(
             "SELECT
                 cs.id, cs.nombre AS adset_nombre, cs.estado, cs.optimization_goal,
                 c.objetivo AS objetivo_campania,
@@ -575,6 +587,7 @@ final class DashboardService
                     WHEN cs.optimization_goal = 'LANDING_PAGE_VIEWS' THEN SUM(ms.landing_page_views)
                     WHEN cs.optimization_goal = 'LINK_CLICKS' THEN SUM(ms.clicks_totales)
                     WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN SUM(ms.interacciones)
+                    WHEN {$this->sqlEsResultadoMeta()} THEN SUM(ms.resultados)
                     WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN SUM(ms.leads)
                     WHEN c.objetivo = 'MESSAGES' THEN SUM(ms.conversaciones)
                     WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES')
@@ -590,29 +603,6 @@ final class DashboardService
                 CASE WHEN SUM(ms.clicks_totales) > 0
                      THEN SUM(ms.gasto) / SUM(ms.clicks_totales)
                      ELSE NULL END AS cpc,
-                CASE
-                    WHEN cs.optimization_goal IN ('CONVERSATIONS','REPLIES') AND SUM(ms.conversaciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.conversaciones)
-                    WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') AND SUM(ms.leads) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.leads)
-                    WHEN cs.optimization_goal = 'LANDING_PAGE_VIEWS' AND SUM(ms.landing_page_views) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.landing_page_views)
-                    WHEN cs.optimization_goal = 'LINK_CLICKS' AND SUM(ms.clicks_totales) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.clicks_totales)
-                    WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') AND SUM(ms.interacciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.interacciones)
-                    WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') AND SUM(ms.leads) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.leads)
-                    WHEN c.objetivo = 'MESSAGES' AND SUM(ms.conversaciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.conversaciones)
-                    WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES')
-                         AND SUM(ms.interacciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.interacciones)
-                    WHEN c.objetivo IN ('OUTCOME_TRAFFIC','LINK_CLICKS') AND SUM(ms.landing_page_views) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.landing_page_views)
-                    WHEN SUM(ms.resultados) > 0 THEN SUM(ms.gasto) / SUM(ms.resultados)
-                    ELSE NULL
-                END AS costo_por_resultado,
                 CASE WHEN SUM(ms.conversaciones) > 0
                      THEN SUM(ms.gasto) / SUM(ms.conversaciones)
                      ELSE NULL END AS costo_por_conversacion
@@ -626,7 +616,7 @@ final class DashboardService
           HAVING SUM(ms.gasto) > 0 OR SUM(ms.impresiones) > 0
           ORDER BY gasto DESC",
             $params
-        );
+        ));
     }
 
     /**
@@ -646,7 +636,7 @@ final class DashboardService
             $params = array_merge($params, $exclParams);
         }
 
-        return $this->db->select(
+        return $this->conCostoPorResultado($this->db->select(
             "SELECT
                 a.id, a.nombre, a.tipo, a.thumbnail_url, a.image_url, a.imagen_local,
                 a.cuerpo, a.titulo, a.link_url, a.call_to_action, a.permalink_url, a.estado,
@@ -668,6 +658,7 @@ final class DashboardService
                     WHEN cs.optimization_goal = 'LANDING_PAGE_VIEWS' THEN SUM(ms.landing_page_views)
                     WHEN cs.optimization_goal = 'LINK_CLICKS' THEN SUM(ms.clicks_totales)
                     WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN SUM(ms.interacciones)
+                    WHEN {$this->sqlEsResultadoMeta()} THEN SUM(ms.resultados)
                     WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') THEN SUM(ms.leads)
                     WHEN c.objetivo = 'MESSAGES' THEN SUM(ms.conversaciones)
                     WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES')
@@ -683,29 +674,6 @@ final class DashboardService
                 CASE WHEN SUM(ms.clicks_totales) > 0
                      THEN SUM(ms.gasto) / SUM(ms.clicks_totales)
                      ELSE NULL END AS cpc,
-                CASE
-                    WHEN cs.optimization_goal IN ('CONVERSATIONS','REPLIES') AND SUM(ms.conversaciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.conversaciones)
-                    WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') AND SUM(ms.leads) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.leads)
-                    WHEN cs.optimization_goal = 'LANDING_PAGE_VIEWS' AND SUM(ms.landing_page_views) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.landing_page_views)
-                    WHEN cs.optimization_goal = 'LINK_CLICKS' AND SUM(ms.clicks_totales) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.clicks_totales)
-                    WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') AND SUM(ms.interacciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.interacciones)
-                    WHEN c.objetivo IN ('OUTCOME_LEADS','LEAD_GENERATION') AND SUM(ms.leads) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.leads)
-                    WHEN c.objetivo = 'MESSAGES' AND SUM(ms.conversaciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.conversaciones)
-                    WHEN c.objetivo IN ('OUTCOME_ENGAGEMENT','POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES')
-                         AND SUM(ms.interacciones) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.interacciones)
-                    WHEN c.objetivo IN ('OUTCOME_TRAFFIC','LINK_CLICKS') AND SUM(ms.landing_page_views) > 0
-                        THEN SUM(ms.gasto) / SUM(ms.landing_page_views)
-                    WHEN SUM(ms.resultados) > 0 THEN SUM(ms.gasto) / SUM(ms.resultados)
-                    ELSE NULL
-                END AS costo_por_resultado,
                 CASE WHEN SUM(ms.conversaciones) > 0
                      THEN SUM(ms.gasto) / SUM(ms.conversaciones)
                      ELSE NULL END AS costo_por_conversacion
@@ -722,10 +690,80 @@ final class DashboardService
           HAVING SUM(ms.gasto) > 0 OR SUM(ms.impresiones) > 0
           ORDER BY gasto DESC",
             $params
-        );
+        ));
     }
 
     // ─── Helpers ───
+
+    /**
+     * Costo por resultado a partir de la misma cantidad que se muestra, para que
+     * nunca aparezca un costo sin resultados (o calculado con otra métrica).
+     *
+     * @param list<array<string,mixed>> $filas
+     * @return list<array<string,mixed>>
+     */
+    private function conCostoPorResultado(array $filas): array
+    {
+        return array_map(static function (array $f): array {
+            $cantidad = (float) ($f['resultados'] ?? 0);
+            $f['costo_por_resultado'] = $cantidad > 0 ? (float) $f['gasto'] / $cantidad : null;
+
+            return $f;
+        }, $filas);
+    }
+
+    /**
+     * Condición SQL: el resultado del adset `cs` es el que informa Meta
+     * (visitas al perfil, reproducciones, conversiones…). Las conversiones de
+     * una campaña de leads se siguen contando como leads.
+     */
+    private function sqlEsResultadoMeta(?string $tipo = null): string
+    {
+        $goals = ObjetivoCampania::sqlGoalsResultadoMeta($tipo);
+        $conversiones = ObjetivoCampania::sqlGoalsResultadoMeta('conversiones');
+
+        return "(cs.optimization_goal IN ({$goals}) AND NOT (cs.optimization_goal IN ({$conversiones})"
+            . " AND COALESCE(c.objetivo, '') IN ('OUTCOME_LEADS','LEAD_GENERATION')))";
+    }
+
+    /** Ramas `WHEN` que clasifican el adset en su tipo de resultado de Meta. */
+    private function sqlTipoMeta(): string
+    {
+        return implode(' ', array_map(
+            fn (string $tipo): string => "WHEN {$this->sqlEsResultadoMeta($tipo)} THEN '{$tipo}'",
+            array_keys(ObjetivoCampania::GOALS_RESULTADO_META)
+        ));
+    }
+
+    /** Una columna sumada por cada tipo de resultado de Meta. */
+    private function sqlColumnasResultadoMeta(): string
+    {
+        return implode(', ', array_map(
+            fn (string $tipo): string => "COALESCE(SUM(CASE WHEN {$this->sqlEsResultadoMeta($tipo)} THEN ms.resultados ELSE 0 END), 0) AS {$tipo}",
+            array_keys(ObjetivoCampania::GOALS_RESULTADO_META)
+        ));
+    }
+
+    /**
+     * Ramas `WHEN` para el total de una campaña: si algún adset tiene un resultado
+     * de Meta, suma solo los adsets de ese tipo (o su costo). El orden coincide con
+     * EntidadesMetaRepository::optimizationGoalPredominante, que define la etiqueta.
+     */
+    private function sqlResultadoMetaCampania(bool $costo): string
+    {
+        $ramas = [];
+        foreach (array_keys(ObjetivoCampania::GOALS_RESULTADO_META) as $tipo) {
+            $es = $this->sqlEsResultadoMeta($tipo);
+            $existe = 'EXISTS (SELECT 1 FROM conjuntos_anuncios cs3 WHERE cs3.campania_id = c.id AND '
+                . str_replace('cs.', 'cs3.', $es) . ')';
+            $cantidad = "SUM(CASE WHEN {$es} THEN ms.resultados ELSE 0 END)";
+            $ramas[] = $costo
+                ? "WHEN {$existe} THEN SUM(CASE WHEN {$es} THEN ms.gasto ELSE 0 END) / NULLIF({$cantidad}, 0)"
+                : "WHEN {$existe} THEN {$cantidad}";
+        }
+
+        return implode(' ', $ramas);
+    }
 
     /**
      * Campañas asignadas al cliente; con `$soloCampanias`, solo las elegidas que

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MisterCo\Reports\Services\Meta;
 
+use MisterCo\Reports\Domain\ObjetivoCampania;
 use MisterCo\Reports\Repositories\CuentaPublicitariaRepository;
 use MisterCo\Reports\Repositories\EntidadesMetaRepository;
 use MisterCo\Reports\Repositories\ImportacionRepository;
@@ -27,7 +28,7 @@ final class ImportacionService
      * y guardamos el raw en metricas_extendidas para futuras métricas.
      */
     private const INSIGHTS_FIELDS = [
-        'date_start', 'date_stop', 'ad_id', 'campaign_id', 'spend', 'impressions', 'reach', 'frequency',
+        'date_start', 'date_stop', 'ad_id', 'adset_id', 'campaign_id', 'spend', 'impressions', 'reach', 'frequency',
         'clicks', 'inline_link_clicks', 'ctr', 'cpc', 'cpm',
         'cost_per_result', 'results', 'conversions',
         'actions', 'cost_per_action_type',
@@ -291,6 +292,7 @@ final class ImportacionService
                 ]]);
             }
             $mapaAdsetCampania = [];
+            $goalPorAdset = [];
             foreach ($cliente->paginar("act_{$metaAccountId}/adsets", $adsetsQuery) as $a) {
                 $llamadas++;
                 $campaniaIdInterno = $this->entidadesRepo->buscarCampaniaPorMetaId((string) ($a['campaign_id'] ?? ''));
@@ -300,6 +302,7 @@ final class ImportacionService
                 $segmentacion = isset($a['targeting'])
                     ? json_encode($a['targeting'], JSON_UNESCAPED_UNICODE)
                     : null;
+                $goalPorAdset[(string) $a['id']] = isset($a['optimization_goal']) ? (string) $a['optimization_goal'] : null;
                 $adsetIdInterno = $this->entidadesRepo->upsertAdset(
                     metaAdsetId: (string) $a['id'],
                     campaniaId: $campaniaIdInterno,
@@ -472,7 +475,12 @@ final class ImportacionService
                     : null;
                 if ($resultadosBruto === null || $resultadosBruto === 0) {
                     $objCampania = $objetivoPorCampania[(string) ($i['campaign_id'] ?? '')] ?? null;
-                    $resultadosBruto = $this->resultadosSegunObjetivo($objCampania, $leads, $conversaciones, $landingViews, $interacciones);
+                    // Visitas al perfil, reproducciones, etc.: si Meta no informa resultados ese
+                    // día no hubo. Usar la métrica del objetivo mezclaría cosas distintas.
+                    $esLeads = in_array(strtoupper((string) $objCampania), ['OUTCOME_LEADS', 'LEAD_GENERATION'], true);
+                    if ($esLeads || ObjetivoCampania::tipoResultadoMeta($goalPorAdset[(string) ($i['adset_id'] ?? '')] ?? null) === null) {
+                        $resultadosBruto = $this->resultadosSegunObjetivo($objCampania, $leads, $conversaciones, $landingViews, $interacciones);
+                    }
                 }
 
                 // Guardamos los arrays raw en metricas_extendidas para no perder nada.

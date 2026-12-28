@@ -14,6 +14,10 @@ $labelTipo = [
     'leads' => ['plural' => 'Clientes potenciales', 'singular' => 'cliente potencial'],
     'interacciones' => ['plural' => 'Interacciones', 'singular' => 'interacción'],
     'visitas' => ['plural' => 'Visitas a destino', 'singular' => 'visita'],
+    'visitas_perfil' => ['plural' => 'Visitas al perfil', 'singular' => 'visita al perfil'],
+    'reproducciones' => ['plural' => 'Reproducciones de video', 'singular' => 'reproducción'],
+    'conversiones' => ['plural' => 'Conversiones', 'singular' => 'conversión'],
+    'instalaciones' => ['plural' => 'Instalaciones', 'singular' => 'instalación'],
 ];
 ?>
 <div class="kpi-grid kpi-grid--resultados" style="margin-top:0.75rem">

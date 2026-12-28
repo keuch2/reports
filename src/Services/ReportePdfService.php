@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MisterCo\Reports\Services;
 
+use MisterCo\Reports\Domain\ObjetivoCampania;
 use Mpdf\Mpdf;
 use MisterCo\Reports\Core\Database;
 use MisterCo\Reports\Core\View;
@@ -146,6 +147,7 @@ final class ReportePdfService
                                 WHEN cs.optimization_goal IN ('CONVERSATIONS','REPLIES') THEN 1
                                 WHEN cs.optimization_goal IN ('LEAD_GENERATION','QUALITY_LEAD','LEAD') THEN 2
                                 WHEN cs.optimization_goal IN ('POST_ENGAGEMENT','PAGE_LIKES','EVENT_RESPONSES') THEN 3
+                                " . ObjetivoCampania::sqlPrioridadResultadoMeta() . "
                                 WHEN cs.optimization_goal IN ('REACH','IMPRESSIONS','AD_RECALL_LIFT') THEN 9
                                 ELSE 5
                             END ASC,

@@ -199,6 +199,10 @@ final class AnalisisCampaniaService
             'leads' => 'clientes potenciales',
             'interacciones' => 'interacciones',
             'visitas' => 'visitas al destino',
+            'visitas_perfil' => 'visitas al perfil',
+            'reproducciones' => 'reproducciones de video',
+            'conversiones' => 'conversiones',
+            'instalaciones' => 'instalaciones',
             default => $tipo,
         };
     }
@@ -233,6 +237,9 @@ final class AnalisisCampaniaService
             'conversaciones' => 'conversación',
             'clientes potenciales' => 'cliente potencial',
             'visitas a destino' => 'visita a destino',
+            'visitas al perfil' => 'visita al perfil',
+            'reprod. video' => 'reproducción de video',
+            'instalaciones' => 'instalación',
             'clicks al enlace' => 'click al enlace',
             'reproducciones de video' => 'reproducción de video',
             'interacciones' => 'interacción',

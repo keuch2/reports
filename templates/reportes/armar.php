@@ -288,7 +288,7 @@ $paramsReporte = static fn (array $sel, string $desde, string $hasta, string $pl
                             <?php if ($det['resultados_por_tipo'] !== []): ?>
                                 <p><strong>Resultados:</strong>
                                     <?= $view->e(implode(' · ', array_map(static fn ($r) => number_format((float) $r['cantidad'], 0, ',', '.') . ' '
-                                        . (['conversaciones' => 'conversaciones de WhatsApp', 'leads' => 'clientes potenciales', 'interacciones' => 'interacciones', 'visitas' => 'visitas a destino'][$r['tipo']] ?? $r['tipo'])
+                                        . (ReporteCombinadoService::RESULTADOS_META[$r['tipo']] ?? $r['tipo'])
                                         . ($r['costo'] !== null ? ' (' . $fmtMoneda($r['costo'], $monS) . ' c/u)' : ''), $det['resultados_por_tipo']))) ?>
                                 </p>
                             <?php endif; ?>

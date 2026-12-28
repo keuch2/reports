@@ -33,6 +33,10 @@ $labelTipo = [
     'leads' => ['plural' => 'Clientes potenciales', 'singular' => 'cliente potencial'],
     'interacciones' => ['plural' => 'Interacciones', 'singular' => 'interacción'],
     'visitas' => ['plural' => 'Visitas a destino', 'singular' => 'visita'],
+    'visitas_perfil' => ['plural' => 'Visitas al perfil', 'singular' => 'visita al perfil'],
+    'reproducciones' => ['plural' => 'Reproducciones de video', 'singular' => 'reproducción'],
+    'conversiones' => ['plural' => 'Conversiones', 'singular' => 'conversión'],
+    'instalaciones' => ['plural' => 'Instalaciones', 'singular' => 'instalación'],
 ];
 
 // Columnas de resultado de la tabla de campañas: se muestran solo si alguna
@@ -42,6 +46,11 @@ $colConv = $sumColumna('conversaciones') > 0;
 $colLeads = $sumColumna('leads') > 0;
 $colInter = $sumColumna('interacciones') > 0;
 $colVisit = $sumColumna('visitas') > 0;
+$colsMeta = array_filter(
+    ['visitas_perfil' => 'Visitas perfil', 'reproducciones' => 'Reprod. video', 'conversiones' => 'Conversiones', 'instalaciones' => 'Instalaciones'],
+    static fn (string $k): bool => $sumColumna($k) > 0,
+    ARRAY_FILTER_USE_KEY
+);
 ?>
 <style>
     body { font-family: sans-serif; color: #1a1d24; font-size: 10pt; }
@@ -152,6 +161,7 @@ $colVisit = $sumColumna('visitas') > 0;
                 <?php if ($colLeads): ?><th class="num">Clientes pot.</th><?php endif; ?>
                 <?php if ($colInter): ?><th class="num">Interacciones</th><?php endif; ?>
                 <?php if ($colVisit): ?><th class="num">Visitas</th><?php endif; ?>
+                <?php foreach ($colsMeta as $etiqueta): ?><th class="num"><?= $view->e($etiqueta) ?></th><?php endforeach; ?>
             </tr>
         </thead>
         <tbody>
@@ -169,6 +179,7 @@ $colVisit = $sumColumna('visitas') > 0;
                 <?php if ($colLeads): ?><td class="num"><?= ((int) ($c['leads'] ?? 0)) > 0 ? $fmtNum($c['leads']) : '—' ?></td><?php endif; ?>
                 <?php if ($colInter): ?><td class="num"><?= ((int) ($c['interacciones'] ?? 0)) > 0 ? $fmtNum($c['interacciones']) : '—' ?></td><?php endif; ?>
                 <?php if ($colVisit): ?><td class="num"><?= ((int) ($c['visitas'] ?? 0)) > 0 ? $fmtNum($c['visitas']) : '—' ?></td><?php endif; ?>
+                <?php foreach (array_keys($colsMeta) as $k): ?><td class="num"><?= ((int) ($c[$k] ?? 0)) > 0 ? $fmtNum($c[$k]) : '—' ?></td><?php endforeach; ?>
             </tr>
         <?php endforeach; ?>
         </tbody>

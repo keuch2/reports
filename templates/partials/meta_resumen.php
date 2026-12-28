@@ -42,6 +42,10 @@ $tipos = [
     'leads' => ['Clientes potenciales', 'cliente potencial'],
     'interacciones' => ['Interacciones', 'interacción'],
     'visitas' => ['Visitas a destino', 'visita'],
+    'visitas_perfil' => ['Visitas al perfil', 'visita al perfil'],
+    'reproducciones' => ['Reproducciones de video', 'reproducción'],
+    'conversiones' => ['Conversiones', 'conversión'],
+    'instalaciones' => ['Instalaciones', 'instalación'],
 ];
 
 // Indicadores de alcance: [clave en totales, formato, ¿subir es bueno? (null = neutro)]
@@ -91,7 +95,7 @@ foreach ($mejorPorTipo as $indices) {
 }
 
 $hayResultadosDiarios = array_sum(array_map(
-    static fn ($e) => (int) $e['conversaciones'] + (int) $e['leads'] + (int) $e['interacciones'] + (int) $e['visitas'],
+    static fn ($e) => array_sum(array_map(static fn ($t) => (int) ($e[$t] ?? 0), array_keys($tipos))),
     $evolucion
 )) > 0;
 ?>
@@ -262,6 +266,7 @@ $hayResultadosDiarios = array_sum(array_map(
 <script>
 (function () {
     var evolucion = <?= json_encode($evolucion, JSON_UNESCAPED_UNICODE | JSON_NUMERIC_CHECK) ?>;
+    var tipos = <?= json_encode(array_keys($tipos)) ?>;
     var conResultados = <?= $hayResultadosDiarios ? 'true' : 'false' ?>;
     var meses = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
     var css = getComputedStyle(document.documentElement);
@@ -274,7 +279,7 @@ $hayResultadosDiarios = array_sum(array_map(
                   backgroundColor: color('--grafico-barra'), hoverBackgroundColor: color('--color-primary'),
                   borderRadius: 4, yAxisID: 'gasto', order: 2 },
                 { type: 'line', label: conResultados ? 'Resultados' : 'Clicks',
-                  data: evolucion.map(function (e) { return conResultados ? (e.conversaciones + e.leads + e.interacciones + e.visitas) : e.clicks; }),
+                  data: evolucion.map(function (e) { return conResultados ? tipos.reduce(function (total, t) { return total + Number(e[t] || 0); }, 0) : e.clicks; }),
                   borderColor: color('--grafico-linea'), backgroundColor: color('--grafico-linea'),
                   borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.3, yAxisID: 'resultados', order: 1 }
             ]

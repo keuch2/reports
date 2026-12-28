@@ -55,7 +55,60 @@ final class ObjetivoCampania
         'LANDING_PAGE_VIEWS' => 'Visitas a destino',
         'POST_ENGAGEMENT' => 'Interacciones',
         'REPLIES' => 'Conversaciones iniciadas',
+        'PROFILE_VISIT' => 'Visitas al perfil',
+        'VISIT_INSTAGRAM_PROFILE' => 'Visitas al perfil',
+        'TWO_SECOND_CONTINUOUS_VIDEO_VIEWS' => 'Reproducciones de video',
+        'VALUE' => 'Conversiones',
     ];
+
+    /**
+     * Tipos de resultado cuya cantidad es la que informa Meta en `results`
+     * (`metricas_snapshots.resultados`), porque no tienen una columna propia
+     * como conversaciones o leads. Tipo → optimization_goal que lo producen.
+     * El orden es la prioridad cuando una campaña mezcla varios.
+     *
+     * @var array<string, list<string>>
+     */
+    public const GOALS_RESULTADO_META = [
+        'visitas_perfil' => ['PROFILE_VISIT', 'VISIT_INSTAGRAM_PROFILE'],
+        'reproducciones' => ['THRUPLAY', 'TWO_SECOND_CONTINUOUS_VIDEO_VIEWS'],
+        'conversiones' => ['OFFSITE_CONVERSIONS', 'VALUE'],
+        'instalaciones' => ['APP_INSTALLS'],
+    ];
+
+    /** Tipo de GOALS_RESULTADO_META al que pertenece el goal, o null. */
+    public static function tipoResultadoMeta(?string $optimizationGoal): ?string
+    {
+        foreach (self::GOALS_RESULTADO_META as $tipo => $goals) {
+            if (in_array(strtoupper((string) $optimizationGoal), $goals, true)) {
+                return $tipo;
+            }
+        }
+
+        return null;
+    }
+
+    /** Lista SQL de los goals de un tipo (o de todos): 'A','B'. Solo constantes, sin datos externos. */
+    public static function sqlGoalsResultadoMeta(?string $tipo = null): string
+    {
+        $goals = $tipo !== null ? self::GOALS_RESULTADO_META[$tipo] : array_merge(...array_values(self::GOALS_RESULTADO_META));
+
+        return "'" . implode("','", $goals) . "'";
+    }
+
+    /**
+     * Ramas `WHEN` con la prioridad de cada tipo (4.0, 4.1…) para elegir el goal
+     * predominante de una campaña en el mismo orden en que se suma su resultado.
+     */
+    public static function sqlPrioridadResultadoMeta(): string
+    {
+        $sql = '';
+        foreach (array_keys(self::GOALS_RESULTADO_META) as $i => $tipo) {
+            $sql .= ' WHEN cs.optimization_goal IN (' . self::sqlGoalsResultadoMeta($tipo) . ") THEN 4.{$i}";
+        }
+
+        return $sql;
+    }
 
     /**
      * Nombre humano de la métrica "Resultados" según objetivo.
@@ -179,18 +232,22 @@ final class ObjetivoCampania
      * Awareness/alcance/impresiones no tienen métrica secundaria: su resultado
      * es el Alcance, que ya se muestra como métrica universal.
      *
-     * @return list<'conversaciones'|'leads'|'interacciones'|'visitas'>
+     * @return list<string> conversaciones, leads, interacciones, visitas o un tipo de GOALS_RESULTADO_META
      */
     public static function metricasRelevantes(?string $objetivo): array
     {
         $o = $objetivo === null ? '' : strtoupper($objetivo);
+        $tipoMeta = self::tipoResultadoMeta($o);
+        if ($tipoMeta !== null) {
+            return [$tipoMeta];
+        }
 
         return match ($o) {
             'MESSAGES', 'CONVERSATIONS', 'REPLIES' => ['conversaciones'],
             'OUTCOME_LEADS', 'LEAD_GENERATION', 'QUALITY_LEAD', 'LEAD' => ['leads'],
             'OUTCOME_ENGAGEMENT', 'POST_ENGAGEMENT', 'PAGE_LIKES', 'EVENT_RESPONSES' => ['interacciones'],
             'OUTCOME_TRAFFIC', 'LINK_CLICKS', 'LANDING_PAGE_VIEWS' => ['visitas'],
-            // Awareness, reach, impresiones, video, ventas/conversiones, app:
+            // Awareness, reach, impresiones, ventas, app (como objetivo de campaña):
             // no tienen una métrica secundaria de mensajería/lead/visita que
             // mostrar; su resultado es alcance (universal) o se maneja aparte.
             default => [],

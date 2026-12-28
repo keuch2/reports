@@ -48,11 +48,15 @@ final class ReporteCombinadoService
     /** Fuentes publicitarias (tienen inversión y se suman en el resumen). */
     public const PUBLICITARIAS = ['meta', 'google_ads', 'tiktok'];
 
-    private const RESULTADOS_META = [
+    public const RESULTADOS_META = [
         'conversaciones' => 'conversaciones de WhatsApp',
         'leads' => 'clientes potenciales',
         'interacciones' => 'interacciones',
         'visitas' => 'visitas a destino',
+        'visitas_perfil' => 'visitas al perfil',
+        'reproducciones' => 'reproducciones de video',
+        'conversiones' => 'conversiones',
+        'instalaciones' => 'instalaciones',
     ];
 
     public function __construct(

@@ -42,7 +42,7 @@ $variacion = static function (?array $d) use ($vs): string {
     return $d === null ? '' : ($d['flecha'] !== '=' ? $d['flecha'] . ' ' : '') . $d['texto'] . ' ' . $vs;
 };
 $nombresFuentes = implode(', ', array_map(static fn ($f) => ReporteCombinadoService::FUENTES[$f], array_keys($secciones)));
-$resultadosMeta = ['conversaciones' => 'conversaciones de WhatsApp', 'leads' => 'clientes potenciales', 'interacciones' => 'interacciones', 'visitas' => 'visitas a destino'];
+$resultadosMeta = ReporteCombinadoService::RESULTADOS_META;
 ?>
 <?= $view->renderPartial('pdf/portada', [
     'cliente' => $cliente,
