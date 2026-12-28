@@ -101,7 +101,8 @@ $porVencer = array_values(array_filter($conexiones, static fn ($c) => $c['dias_v
             <p class="muted" style="font-size:0.85rem;margin-top:1rem">
                 Facebook pide acceso de solo lectura a las campañas y a las analíticas de páginas e Instagram
                 (<code>ads_read</code>, <code>business_management</code>, <code>pages_read_engagement</code>,
-                <code>instagram_manage_insights</code>). El acceso dura ~60 días; volver a conectar el mismo usuario lo renueva.
+                <code>instagram_manage_insights</code>). Las estadísticas de páginas de Facebook necesitan además
+                <code>read_insights</code> y <code>pages_read_user_content</code>, habilitados en la App de Meta. El acceso dura ~60 días; volver a conectar el mismo usuario lo renueva.
                 Para conectar <strong>otro</strong> usuario, primero cerrá la sesión de Facebook en el navegador (o usá una ventana privada).
             </p>
         <?php else: ?>
@@ -124,6 +125,7 @@ $porVencer = array_values(array_filter($conexiones, static fn ($c) => $c['dias_v
                 (Configuración del negocio → Usuarios → Usuarios del sistema) con permisos
                 <code>ads_read</code> y <code>business_management</code> (y para analíticas de páginas e Instagram:
                 <code>pages_show_list</code>, <code>pages_read_engagement</code>,
+                <code>read_insights</code>, <code>pages_read_user_content</code>,
                 <code>instagram_basic</code>, <code>instagram_manage_insights</code>), y pegalo acá.
                 Se suma como una conexión más y <strong>no vence</strong>. Pegar otro token del mismo System User lo reemplaza.
             </p>

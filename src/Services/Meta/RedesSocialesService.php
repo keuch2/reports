@@ -77,6 +77,9 @@ final class RedesSocialesService
     /** Códigos de Meta para permiso faltante en el token. */
     private const CODIGOS_SIN_PERMISO = [10, 200];
 
+    /** Sin este permiso Meta no da error: devuelve las métricas de la página vacías. */
+    private const PERMISO_METRICAS_FACEBOOK = 'read_insights';
+
     private int $llamadas = 0;
 
     public function __construct(
@@ -306,7 +309,10 @@ final class RedesSocialesService
             $dias = (int) $imp['dias_importados'];
             $mensajes = array_values($avisos);
             if ($dias === 0) {
-                $mensajes[] = "Meta no devolvió métricas para {$desde} → {$hasta}. Las páginas necesitan al menos 100 seguidores y Meta solo guarda los últimos 2 años.";
+                $mensajes[] = $imp['plataforma'] === 'facebook' && $this->faltaPermiso($entidad, self::PERMISO_METRICAS_FACEBOOK)
+                    ? 'Meta no devolvió métricas porque la conexión no tiene el permiso ' . self::PERMISO_METRICAS_FACEBOOK
+                        . '. Hay que habilitarlo en la App de Meta y volver a conectar el usuario de Facebook.'
+                    : "Meta no devolvió métricas para {$desde} → {$hasta}. Las páginas necesitan al menos 100 seguidores y Meta solo guarda los últimos 2 años.";
             }
             $this->repo->finalizarImportacion($importacionId, true, $publicaciones, $this->llamadas, $mensajes === [] ? null : implode("\n", $mensajes));
 
@@ -639,6 +645,31 @@ final class RedesSocialesService
         }
 
         return $this->tokenService->clienteCon((string) $datos['access_token'], self::API_VERSION);
+    }
+
+    /**
+     * ¿La conexión de la página no tiene concedido el permiso? Si Meta no
+     * permite averiguarlo devuelve false (no se afirma lo que no se sabe).
+     *
+     * @param array<string, mixed> $entidad
+     */
+    private function faltaPermiso(array $entidad, string $permiso): bool
+    {
+        try {
+            $resp = $this->get($this->tokenService->clienteDeConexion(
+                $entidad['conexion_id'] !== null ? (int) $entidad['conexion_id'] : null, 'Esta página', self::API_VERSION
+            ), 'me/permissions', []);
+        } catch (MetaApiException) {
+            return false;
+        }
+        $concedidos = [];
+        foreach ($resp['data'] ?? [] as $p) {
+            if (($p['status'] ?? '') === 'granted') {
+                $concedidos[] = (string) ($p['permission'] ?? '');
+            }
+        }
+
+        return $concedidos !== [] && !in_array($permiso, $concedidos, true);
     }
 
     /**

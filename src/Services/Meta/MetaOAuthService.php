@@ -22,8 +22,11 @@ final class MetaOAuthService
     /**
      * Permisos mínimos de solo lectura: campañas + insights de anuncios, y
      * analíticas orgánicas de páginas de Facebook y cuentas de Instagram.
-     * `read_insights` ya no se acepta en apps nuevas (Meta responde "Invalid
-     * Scopes"): Page Insights se lee con pages_read_engagement.
+     *
+     * Las métricas de páginas de Facebook exigen además `read_insights`, y sus
+     * publicaciones `pages_read_user_content`. No van acá porque Meta rechaza
+     * toda la conexión ("Invalid Scopes") si la App no los tiene habilitados en
+     * su caso de uso: una vez habilitados se agregan con META_SCOPES_EXTRA.
      */
     private const SCOPES = 'ads_read,business_management,pages_show_list,pages_read_engagement,instagram_basic,instagram_manage_insights';
 
@@ -32,6 +35,7 @@ final class MetaOAuthService
         private readonly string $appSecret,
         private readonly string $apiVersion,
         private readonly string $appUrl,
+        private readonly string $scopesExtra = '',
     ) {
     }
 
@@ -54,8 +58,16 @@ final class MetaOAuthService
             'client_id' => $this->appId,
             'redirect_uri' => $this->redirectUri(),
             'state' => $state,
-            'scope' => self::SCOPES,
+            'scope' => implode(',', $this->scopes()),
         ]);
+    }
+
+    /** @return list<string> Permisos que se piden: los básicos más los de META_SCOPES_EXTRA. */
+    public function scopes(): array
+    {
+        $scopes = array_map('trim', explode(',', self::SCOPES . ',' . $this->scopesExtra));
+
+        return array_values(array_unique(array_filter($scopes, static fn (string $s): bool => $s !== '')));
     }
 
     /**

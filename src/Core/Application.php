@@ -117,6 +117,7 @@ final class Application
             (string) ($_ENV['META_APP_SECRET'] ?? ''),
             (string) ($_ENV['META_API_VERSION'] ?? 'v20.0'),
             (string) $appConfig['url'],
+            (string) ($_ENV['META_SCOPES_EXTRA'] ?? ''),
         ));
 
         $container->bind(GoogleOAuthService::class, fn () => new GoogleOAuthService(
